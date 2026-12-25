@@ -1,7 +1,7 @@
 //! wasm-bindgen-Schicht, sonst nichts. Dateien lädt die aufrufende Seite.
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
-use sim_core::sim::{Component, Controls, Sim, SimState, Yacht, DEFAULT_DT, SNAPSHOT_FIELDS};
+use sim_core::sim::{Component, Controls, Helm, Sim, SimState, Yacht, DEFAULT_DT, SNAPSHOT_FIELDS};
 use sim_core::tables::OrcTables;
 use wasm_bindgen::prelude::*;
 
@@ -13,7 +13,7 @@ pub struct WasmSim {
 
 #[wasm_bindgen]
 impl WasmSim {
-    /// `hull_mesh`: Druckintegration über das Rumpfnetz (M2), sonst GZ-Kurve (M1)
+    /// `stage`: 1 = GZ-Kurve, 2 = Rumpfnetz, 3 = dazu Kiel- und Ruderstreifen, 6 DOF
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -24,11 +24,18 @@ impl WasmSim {
         kheff: &str,
         rrk: &str,
         residuary: &str,
-        hull_mesh: bool,
+        keel_polar: &str,
+        rudder_polar: &str,
+        stage: u8,
     ) -> Result<WasmSim, String> {
         let tables = OrcTables::parse(main, jib, fcdmult, kheff, rrk, residuary)?;
         let boat = Boat::from_toml(boat)?;
-        let yacht = if hull_mesh { Yacht::with_mesh(boat, tables)? } else { Yacht::new(boat, tables) };
+        let yacht = match stage {
+            1 => Yacht::new(boat, tables),
+            2 => Yacht::with_mesh(boat, tables)?,
+            3 => Yacht::with_strips(boat, tables, [keel_polar, rudder_polar], false)?,
+            _ => return Err(format!("Stufe {stage} gibt es nicht")),
+        };
         Ok(Self { sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT), wind: LogWind::from_twa(0.0, 0.0) })
     }
 
@@ -38,7 +45,17 @@ impl WasmSim {
     }
 
     pub fn set_controls(&mut self, flat: f64, red: f64, course: f64) {
-        self.sim.controls = Controls { flat, red, course };
+        self.sim.controls = Controls { flat, red, course, ..self.sim.controls };
+    }
+
+    /// Autopilot auf den Kurs aus `set_controls`
+    pub fn helm_course(&mut self) {
+        self.sim.controls.helm = Helm::Course;
+    }
+
+    /// Fester Ruderbefehl in rad, positiv = dreht nach Steuerbord
+    pub fn helm_rudder(&mut self, angle: f64) {
+        self.sim.controls.helm = Helm::Rudder(angle);
     }
 
     pub fn step(&mut self, n: u32) {

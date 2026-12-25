@@ -26,6 +26,8 @@ pub struct Hydro {
     btr: f64,
     hull_cl_alpha_area: f64,
     hull_span_eff: f64,
+    /// Kiel und Ruder rechnen als Streifen (M3): hier dann nur der Rumpf
+    pub hull_only: bool,
     /// Hebel der Seitenkraft unter der Wasserlinie (ORC RM4)
     pub side_depth: f64,
     crew_moment: f64,
@@ -81,6 +83,7 @@ impl Hydro {
             btr: h.bwl / h.tc,
             hull_cl_alpha_area: area_proj * 2.0 * PI / (1.0 + 0.5 * area_proj / h.tc),
             hull_span_eff: 2.07 * h.tc,
+            hull_only: false,
             side_depth: 0.43 * h.draft_max,
             // Yacht._get_RmC: Hebel 0,8·Bmax, Masse 25,8·LWL^1,4262 + 0,7·Bmax·89 kg.
             // ACHTUNG: die Referenz addiert kg·m zu N·m, der Faktor g fehlt dort.
@@ -94,9 +97,18 @@ impl Hydro {
         }
     }
 
+    /// M3: Kiel und Ruder kommen aus Streifen. Die Seitenkraft des Rumpfs greift
+    /// dann in halbem Rumpftiefgang an (Setzung) statt im gemeinsamen Hebel.
+    /// Der Restwiderstand des Kiels bleibt hier (Plan 5.5).
+    pub fn without_foils(mut self) -> Self {
+        self.hull_only = true;
+        self.side_depth = 0.5 * self.tc;
+        self
+    }
+
     /// Lateralfläche: Rumpf (Projektion der Referenz, 0,666·LWL·Tc) und Anhänge
     pub fn lateral_area(&self) -> f64 {
-        self.lwl * self.tc * 0.666 + self.keel.area + self.rudder.area
+        self.lwl * self.tc * 0.666 + if self.hull_only { 0.0 } else { self.keel.area + self.rudder.area }
     }
 
     /// Kräfte bei Fahrt `v` durchs Wasser. `heel` positiv nach Lee, `leeway`
@@ -112,8 +124,9 @@ impl Hydro {
 
         // Seitenkraft je Träger, HydroMod._get_Ri
         let hull_side = q * self.hull_cl_alpha_area * leeway;
+        let share = if self.hull_only { 0.0 } else { 1.0 };
         let foils = [&self.keel, &self.rudder];
-        let foil_side = foils.map(|f| q * f.cl_alpha_area * f.heel_factor(phi) * leeway_foil);
+        let foil_side = foils.map(|f| q * f.cl_alpha_area * f.heel_factor(phi) * leeway_foil * share);
         let side = hull_side + foil_side[0] + foil_side[1];
 
         // Restwiderstand, _get_Rr
@@ -127,7 +140,7 @@ impl Hydro {
 
         // Reibung: Rumpf ORC 6.1.1, Formfaktor 1,05; Anhänge ORC 6.1.2
         let hull_friction = q * self.wetted_area * cf_hughes(v, 0.85 * self.lwl) * 1.05;
-        let appendage_friction: f64 = (0..2).map(|i| q * foil_drag_area(foils[i], v, q, foil_side[i])).sum();
+        let appendage_friction: f64 = (0..2).map(|i| share * q * foil_drag_area(foils[i], v, q, foil_side[i])).sum();
 
         // induzierter Widerstand, ORC 6.5
         let mut induced = 0.0;
@@ -139,7 +152,7 @@ impl Hydro {
             }
         }
         // Krängungsfaktor, _di_factor (ORC Bild 6.10)
-        let ratio = (residuary + hull_friction + appendage_friction) / side.max(1e-6);
+        let ratio = (residuary + hull_friction + appendage_friction) / side.abs().max(1e-6);
         let k = (1.0 - phi_deg / 16.0).max(0.0);
         let fade = 0.5 * (1.0 + cos(PI * ((ratio - 0.2) / 0.2).clamp(0.0, 1.0)));
         induced *= 1.0 + 0.56 * k * k * fade;

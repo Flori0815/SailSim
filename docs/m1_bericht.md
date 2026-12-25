@@ -48,46 +48,38 @@ Jeder Punkt startet aus der Ruhe und läuft bis zum Gleichgewicht. `flat` und `R
 
 **24 von 24 Punkten innerhalb der Grenzen.** Größte Abweichung: Fahrt 0.0008 %, Krängung 0.0001°, Abdrift 0.0000°.
 
-Mit eingeschaltetem Munk-Moment (fehlt in der Referenz, in M1 aus) ändern sich die Gleichgewichte um höchstens 0.18 % Fahrt, 0.68° Krängung, 0.00° Abdrift.
-
 ## Kraftbilanz, Beispiele
 
 ### TWS 10 kn, TWA 40°
 
 | Komponente | längs N | nach Lee N | krängend N·m |
 |---|---:|---:|---:|
-| Segel | 1406.9 | 4699.0 | 39909 |
-| Windwiderstand Rumpf | -165.1 | 59.9 | 509 |
-| Reibung Rumpf | -472.0 | -0.0 | 0 |
-| Reibung Anhänge | -150.0 | -0.0 | 0 |
-| Restwiderstand | -450.8 | 0.0 | 0 |
-| Induzierter Widerstand | -169.0 | 0.0 | 0 |
-| Seitenkraft | -0.0 | -4758.9 | 5081 |
-| Querwiderstand (nur >15° Abdrift) | 0.0 | 0.0 | 0 |
-| Hydrostatik | 0.0 | 0.0 | -49676 |
-| Gewicht | 0.0 | 0.0 | -0 |
-| Wellendämpfung | 0.0 | 0.0 | -0 |
-| Stabilitätsverlust Fahrt | 0.0 | 0.0 | 8003 |
-| Crew | 0.0 | 0.0 | -3826 |
-| Munk-Moment (abgeschaltet) | 0.0 | 0.0 | 268 |
-| **Summe** | 0.0 | 0.0 | 0 |
+| Segel | 1407 | 4699 | 39909 |
+| Windwiderstand Rumpf | -165 | 60 | 509 |
+| Reibung Rumpf | -472 | 0 | 0 |
+| Reibung Anhänge | -150 | 0 | 0 |
+| Restwiderstand | -451 | 0 | 0 |
+| Induzierter Widerstand | -169 | 0 | 0 |
+| Seitenkraft | 0 | -4759 | 5081 |
+| Hydrostatik | 0 | 0 | -49676 |
+| Stabilitätsverlust Fahrt | 0 | 0 | 8003 |
+| Crew | 0 | 0 | -3826 |
+| Munk-Moment Rumpf (abgeschaltet) | 0 | 0 | 0 |
+| **Summe** | 0 | 0 | 0 |
 
 ### TWS 20 kn, TWA 90°
 
 | Komponente | längs N | nach Lee N | krängend N·m |
 |---|---:|---:|---:|
-| Segel | 4840.7 | 4597.2 | 40994 |
-| Windwiderstand Rumpf | -245.0 | 353.0 | 3148 |
-| Reibung Rumpf | -857.6 | 0.0 | 0 |
-| Reibung Anhänge | -262.2 | -0.0 | 0 |
-| Restwiderstand | -3367.6 | -0.0 | 0 |
-| Induzierter Widerstand | -108.2 | 0.0 | 0 |
-| Seitenkraft | 0.0 | -4950.2 | 5653 |
-| Querwiderstand (nur >15° Abdrift) | 0.0 | 0.0 | 0 |
-| Hydrostatik | 0.0 | 0.0 | -61214 |
-| Gewicht | 0.0 | 0.0 | -0 |
-| Wellendämpfung | 0.0 | 0.0 | -0 |
-| Stabilitätsverlust Fahrt | 0.0 | 0.0 | 14996 |
-| Crew | 0.0 | 0.0 | -3577 |
-| Munk-Moment (abgeschaltet) | 0.0 | 0.0 | 198 |
-| **Summe** | 0.0 | 0.0 | 0 |
+| Segel | 4841 | 4597 | 40994 |
+| Windwiderstand Rumpf | -245 | 353 | 3148 |
+| Reibung Rumpf | -858 | 0 | 0 |
+| Reibung Anhänge | -262 | 0 | 0 |
+| Restwiderstand | -3368 | 0 | 0 |
+| Induzierter Widerstand | -108 | 0 | 0 |
+| Seitenkraft | 0 | -4950 | 5653 |
+| Hydrostatik | 0 | 0 | -61214 |
+| Stabilitätsverlust Fahrt | 0 | 0 | 14996 |
+| Crew | 0 | 0 | -3577 |
+| Munk-Moment Rumpf (abgeschaltet) | 0 | 0 | 0 |
+| **Summe** | 0 | 0 | 0 |

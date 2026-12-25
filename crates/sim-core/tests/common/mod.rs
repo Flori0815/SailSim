@@ -37,6 +37,12 @@ pub fn yacht_mesh() -> Yacht {
     Yacht::with_mesh(boat(), tables()).unwrap()
 }
 
+/// Stufe M3: Kiel und Ruder als Streifen, 6 DOF. `fit_gz`: GZ auf die Vorgabe
+pub fn yacht_strips(fit_gz: bool) -> Yacht {
+    let foils = [read("foils/naca0020.csv"), read("foils/naca0010.csv")];
+    Yacht::with_strips(boat(), tables(), [&foils[0], &foils[1]], fit_gz).unwrap()
+}
+
 /// Zeilen einer Referenz-CSV (Kommentar und Kopfzeile übersprungen).
 pub fn csv(rel: &str) -> Vec<Vec<f64>> {
     read(rel)

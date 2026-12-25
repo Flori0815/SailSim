@@ -9,7 +9,7 @@ const DT: f64 = 0.01;
 
 fn sim(twa: f64, dt: f64) -> (Sim, LogWind) {
     let mut s = Sim::new(yacht_mesh(), SimState::at_rest(), dt);
-    s.controls = Controls { flat: 0.95, red: 2.0, course: 0.0 };
+    s.controls = Controls { flat: 0.95, red: 2.0, course: 0.0, ..Controls::default() };
     (s, LogWind::from_twa(10.0 * REF_KNOT, twa * DEG))
 }
 

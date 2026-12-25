@@ -83,6 +83,8 @@ pub struct DynamicsData {
     pub pitch_damping: f64,
     pub keel_x: f64,
     pub rudder_x: f64,
+    /// Angriffspunkt der Segelkräfte vor O, m; ab M3 wirksam
+    pub sail_x: f64,
 }
 
 impl Boat {

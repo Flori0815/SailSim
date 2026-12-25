@@ -3,7 +3,7 @@ use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
 use sim_core::hull::floating::Floating;
 use sim_core::hull::form::{HullForm, Resolution};
-use sim_core::math::Vec3;
+use sim_core::math::{Quat, Vec3};
 use sim_core::sim::*;
 use sim_core::tables::OrcTables;
 use sim_core::units::{DEG, REF_KNOT};
@@ -15,8 +15,9 @@ type Res<T> = Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "\
 sailsim report [datei.md]                      Vergleich aller 24 Punkte mit Python-VPP
 sailsim report-m2 [datei.md]                   Rumpfnetz: Schwimmlage, GZ, Empfindlichkeit, Polare
-sailsim series[-netz] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
-sailsim balance[-netz] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
+sailsim report-m3 [datei.md]                   Streifen, 6 DOF: Polare, Rollen, Drehkreis, Wende
+sailsim series[-netz|-6dof] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
+sailsim balance[-netz|-6dof] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
 TWS in Knoten (0,5144 m/s wie in der Referenz), TWA in Grad, positiv = Wind von Steuerbord.";
 
 fn read(path: &str) -> Res<String> {
@@ -43,18 +44,28 @@ fn tables() -> Res<OrcTables> {
     )?)
 }
 
-/// Befehle mit Endung "-netz" rechnen mit Rumpfnetz (M2), sonst GZ-Kurve (M1)
+/// Endung "-netz": Rumpfnetz (M2), "-6dof": dazu Streifen (M3), sonst GZ-Kurve (M1)
 fn stage(cmd: &str) -> Res<Yacht> {
     if cmd.ends_with("-netz") {
         Ok(Yacht::with_mesh(boat()?, tables()?)?)
+    } else if cmd.ends_with("-6dof") {
+        strips(false, |_| {})
     } else {
         yacht()
     }
 }
 
+/// `fit_gz`: Stabilität auf die GZ-Vorgabe heben, nur für den Vergleich
+fn strips(fit_gz: bool, change: impl Fn(&mut Boat)) -> Res<Yacht> {
+    let mut b = boat()?;
+    change(&mut b);
+    let (k, r) = (read("foils/naca0020.csv")?, read("foils/naca0010.csv")?);
+    Ok(Yacht::with_strips(b, tables()?, [&k, &r], fit_gz)?)
+}
+
 fn start(y: &Yacht, tws: f64, twa: f64, flat: f64, red: f64) -> (Sim, LogWind) {
     let mut sim = Sim::new(y.clone(), SimState::at_rest(), DEFAULT_DT);
-    sim.controls = Controls { flat, red, course: 0.0 };
+    sim.controls = Controls { flat, red, course: 0.0, ..Controls::default() };
     (sim, LogWind::from_twa(tws * REF_KNOT, twa * DEG))
 }
 
@@ -69,22 +80,33 @@ fn csv(path: &str) -> Res<Vec<Vec<f64>>> {
 
 fn balance(sim: &Sim, wind: &LogWind) -> String {
     let o = sim.output(&FlatWater, wind);
-    let mut s = String::from("| Komponente | längs N | nach Lee N | krängend N·m |\n|---|---:|---:|---:|\n");
-    let mut sum = [0.0; 3];
+    let axes: &[(usize, &str)] = if sim.yacht.strips.is_some() {
+        &[(0, "längs N"), (1, "nach Lee N"), (3, "krängend N·m"), (5, "abfallend N·m")]
+    } else {
+        &[(0, "längs N"), (1, "nach Lee N"), (3, "krängend N·m")]
+    };
+    let mut s = String::from("| Komponente |");
+    axes.iter().for_each(|a| s += &format!(" {} |", a.1));
+    s += &format!("\n|---|{}\n", "---:|".repeat(axes.len()));
+    // + 0.0 macht aus -0.0 eine 0.0
+    let num = |v: f64| format!(" {:.0} |", v.round() + 0.0);
+    let mut sum = vec![0.0; axes.len()];
     for c in Component::ALL {
         let l = o.track_loads[c as usize];
-        let on = sim.enabled.get(c);
-        let note = if on { "" } else { " (abgeschaltet)" };
-        let _ = writeln!(s, "| {}{note} | {:.1} | {:.1} | {:.0} |", c.label(), l[0], l[1], l[3]);
-        if on {
-            for (t, v) in sum.iter_mut().zip([l[0], l[1], l[3]]) {
-                *t += v;
-            }
+        if l.iter().all(|v| *v == 0.0) {
+            continue;
         }
+        let on = sim.enabled.get(c);
+        s += &format!("| {}{} |", c.label(), if on { "" } else { " (abgeschaltet)" });
+        for (t, a) in sum.iter_mut().zip(axes) {
+            s += &num(l[a.0]);
+            *t += if on { l[a.0] } else { 0.0 };
+        }
+        s.push('\n');
     }
-    // + 0.0 macht aus -0.0 eine 0.0
-    let r = |v: f64, k: f64| (v * k).round() / k + 0.0;
-    let _ = writeln!(s, "| **Summe** | {:.1} | {:.1} | {:.0} |", r(sum[0], 10.0), r(sum[1], 10.0), r(sum[2], 1.0));
+    s += "| **Summe** |";
+    sum.iter().for_each(|v| s += &num(*v));
+    s.push('\n');
     s
 }
 
@@ -111,7 +133,7 @@ fn report(out: Option<&String>) -> Res<bool> {
          | TWS | TWA | flat | RED | Fahrt kn | Ref. | Δ % | Krängung ° | Ref. | Δ ° | Abdrift ° | Ref. | Δ ° | Einschwingen s | ok |\n\
          |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|:-:|\n",
     );
-    let (mut worst, mut n_ok, mut n, mut munk) = ([0.0f64; 3], 0, 0, [0.0f64; 3]);
+    let (mut worst, mut n_ok, mut n) = ([0.0f64; 3], 0, 0);
     let mut balances = String::new();
     for r in csv("validation/reference/yd41_polar.csv")? {
         n += 1;
@@ -136,22 +158,13 @@ fn report(out: Option<&String>) -> Res<bool> {
         if (r[0], r[1]) == (10.0, 40.0) || (r[0], r[1]) == (20.0, 90.0) {
             let _ = write!(balances, "\n### TWS {} kn, TWA {}°\n\n{}", r[0], r[1], balance(&sim, &wind));
         }
-        // Wirkung des Munk-Moments, das der Referenz fehlt
-        sim.enabled.set(Component::Munk, true);
-        if let Some(m) = sim.settle(&FlatWater, &wind, 1200.0) {
-            let dm = [100.0 * (m.speed / e.speed - 1.0), (m.heel - e.heel) / DEG, (m.leeway - e.leeway) / DEG];
-            for (w, x) in munk.iter_mut().zip(dm) {
-                *w = w.max(x.abs());
-            }
-        }
     }
     ok &= n == 24 && n_ok == n;
     let _ = write!(
         s,
         "\n**{n_ok} von {n} Punkten innerhalb der Grenzen.** Größte Abweichung: Fahrt {:.4} %, Krängung {:.4}°, Abdrift {:.4}°.\n\n\
-         Mit eingeschaltetem Munk-Moment (fehlt in der Referenz, in M1 aus) ändern sich die Gleichgewichte um höchstens \
-         {:.2} % Fahrt, {:.2}° Krängung, {:.2}° Abdrift.\n\n## Kraftbilanz, Beispiele\n{balances}",
-        worst[0], worst[1], worst[2], munk[0], munk[1], munk[2]
+         ## Kraftbilanz, Beispiele\n{balances}",
+        worst[0], worst[1], worst[2]
     );
     match out {
         Some(p) => fs::write(p, s)?,
@@ -308,6 +321,185 @@ fn mesh_row(y: &Yacht, r: &[f64]) -> String {
     }
 }
 
+/// Rechnet unabhängige Fälle auf vier Threads, Reihenfolge bleibt erhalten
+fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let f = &f;
+    let mut done: Vec<(usize, R)> = std::thread::scope(|t| {
+        let jobs: Vec<_> = (0..4)
+            .map(|k| {
+                t.spawn(move || items.iter().enumerate().skip(k).step_by(4).map(|(i, x)| (i, f(x))).collect::<Vec<_>>())
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().expect("Thread")).collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
+struct Point {
+    dv: f64,
+    dh: f64,
+    rudder: f64,
+    leeway: f64,
+}
+
+impl Point {
+    /// Plan 6.3, M3
+    fn ok(&self) -> bool {
+        self.dv.abs() <= 3.0 && self.dh.abs() <= 2.0
+    }
+}
+
+/// Gleichgewicht gegen eine Zeile der Referenz, gestartet mit deren Fahrt
+fn compare(y: &Yacht, r: &[f64], lock_yaw: bool) -> Option<Point> {
+    let (mut sim, wind) = start(y, r[0], r[1], r[5], r[6]);
+    sim.dt = 0.01;
+    sim.state.nu[0] = r[2] * REF_KNOT;
+    sim.locks.yaw = lock_yaw;
+    let e = sim.settle(&FlatWater, &wind, 500.0)?;
+    Some(Point {
+        dv: 100.0 * (e.speed / REF_KNOT / r[2] - 1.0),
+        dh: e.heel / DEG - r[3],
+        rudder: sim.state.rudder / DEG,
+        leeway: e.leeway / DEG,
+    })
+}
+
+fn report_m3(out: Option<&String>) -> Res<()> {
+    let points = csv("validation/reference/yd41_polar.csv")?;
+    let y = strips(true, |_| {})?;
+    let both = parallel(&points, |r| (compare(&y, r, true), compare(&y, r, false)));
+    let good = |p: &Option<Point>| p.as_ref().is_some_and(Point::ok);
+    let (n_lock, n_free) = (both.iter().filter(|b| good(&b.0)).count(), both.iter().filter(|b| good(&b.1)).count());
+
+    let mut s = format!(
+        "# M3: Sechs Freiheitsgrade, Kiel und Ruder als Streifen, YD-41\n\n\
+         Erzeugt mit `cargo run --release -p sim-cli -- report-m3 docs/m3_bericht.md`. Nicht von Hand ändern.\n\n\
+         **Kriterium M3 (Fahrt 3 %, Krängung 2°): {}.** {n_free} von 24 Punkten mit freiem Gieren, {n_lock} von 24 \
+         ohne Giergleichgewicht wie in der Referenz. Erläuterung in [validierung.md](validierung.md).\n\n\
+         ## Polare\n\n\
+         `flat` und `RED` aus der Referenz, Stabilität auf deren GZ-Kurve gehoben, Start mit deren Fahrt. Ruder positiv = \
+         dreht nach Luv, das Boot ist also leegierig. Gieren gesperrt heißt Ruder mittschiffs.\n\n\
+         | TWS | TWA | gesperrt: Fahrt Δ % | Krängung Δ ° | ok | frei: Fahrt Δ % | Krängung Δ ° | Ruder ° | Abdrift ° | Ref. ° | ok |\n\
+         |--:|--:|--:|--:|:-:|--:|--:|--:|--:|--:|:-:|\n",
+        if n_free == 24 { "erfüllt" } else { "NICHT an allen Punkten erfüllt" }
+    );
+    let mark = |p: &Point| if p.ok() { "ja" } else { "**nein**" };
+    for (r, (lock, free)) in points.iter().zip(&both) {
+        let l = lock
+            .as_ref()
+            .map_or("– | – | **nein**".into(), |p| format!("{:+.2} | {:+.2} | {}", p.dv, p.dh, mark(p)));
+        let f = free.as_ref().map_or(format!("kein Gleichgewicht | – | – | – | {:.2} | **nein**", r[4]), |p| {
+            format!("{:+.2} | {:+.2} | {:.1} | {:.2} | {:.2} | {}", p.dv, p.dh, p.rudder, p.leeway, r[4], mark(p))
+        });
+        let _ = writeln!(s, "| {} | {} | {l} | {f} |", r[0], r[1]);
+    }
+
+    s.push_str(
+        "\n## Empfindlichkeit gegen den Segeldruckpunkt\n\n\
+         `sail_x` ist unbekannt, Grundannahme 1,41 m vor O. Fahrt Δ % / Krängung Δ ° / Ruder °; fett = verfehlt.\n\n\
+         | sail_x m | 6/40 | 6/52 | 10/40 | 14/40 | 20/75 | 20/90 |\n|--:|:-:|:-:|:-:|:-:|:-:|:-:|\n",
+    );
+    let probe: Vec<&Vec<f64>> = [(6., 40.), (6., 52.), (10., 40.), (14., 40.), (20., 75.), (20., 90.)]
+        .iter()
+        .filter_map(|p| points.iter().find(|r| (r[0], r[1]) == *p))
+        .collect();
+    let xs = [1.41, 1.0, 0.6, 0.2];
+    let cases: Vec<(f64, &Vec<f64>)> = xs.iter().flat_map(|x| probe.iter().map(move |r| (*x, *r))).collect();
+    let res = parallel(&cases, |(x, r)| {
+        let mut y = y.clone();
+        y.boat.dynamics.sail_x = *x;
+        match compare(&y, r, false) {
+            Some(p) if p.ok() => format!("{:+.1} / {:+.1} / {:.1}", p.dv, p.dh, p.rudder),
+            Some(p) => format!("**{:+.1} / {:+.1} / {:.1}**", p.dv, p.dh, p.rudder),
+            None => "**kein Gleichgewicht**".into(),
+        }
+    });
+    for (x, row) in xs.iter().zip(res.chunks(probe.len())) {
+        let _ = writeln!(s, "| {x} | {} |", row.join(" | "));
+    }
+
+    // Manöver mit der Stabilität des Netzes, ohne GZ-Anpassung
+    let own = strips(false, |_| {})?;
+    let calm = LogWind::from_twa(0.0, 0.0);
+    s.push_str(
+        "\n## Rollabklingen\n\nOhne Wind aus 10° losgelassen, Stabilität des Rumpfnetzes. Umkehrpunkte in Grad.\n\n\
+         | Anfangsfahrt m/s | halbe Perioden s | Umkehrpunkte |\n|--:|---|---|\n",
+    );
+    for v in [0.0, 1.0, 2.0, 3.0] {
+        let mut st = SimState::at_rest();
+        st.q = Quat::from_euler(10.0 * DEG, 0.0, 0.0);
+        st.nu[0] = v;
+        let mut sim = Sim::new(own.clone(), st, 0.01);
+        let (mut a, mut b, mut turns) = (10.0, 10.0, vec![(0.0, 10.0)]);
+        while turns.len() < 6 && sim.time < 30.0 {
+            sim.step(&FlatWater, &calm);
+            let c = sim.state.q.to_euler().0 / DEG;
+            if (b - a) * (c - b) < 0.0 {
+                turns.push((sim.time - sim.dt, b));
+            }
+            (a, b) = (b, c);
+        }
+        let t: Vec<_> = turns.windows(2).map(|w| format!("{:.2}", w[1].0 - w[0].0)).collect();
+        let p: Vec<_> = turns.iter().map(|t| format!("{:.2}", t.1)).collect();
+        let _ = writeln!(s, "| {v} | {} | {} |", t.join(", "), p.join(" → "));
+    }
+
+    s.push_str(
+        "\n## Drehkreis\n\nOhne Wind und Antrieb, Anfangsfahrt 3 m/s, Werte nach 15 s.\n\n\
+         | Ruder ° | Fahrt m/s | Drehrate °/s | Durchmesser / LüA | Abdrift ° |\n|--:|--:|--:|--:|--:|\n",
+    );
+    for deg in [10.0, 20.0, 30.0] {
+        let mut st = SimState::at_rest();
+        st.nu[0] = 3.0;
+        let mut sim = Sim::new(own.clone(), st, 0.01);
+        sim.controls.helm = Helm::Rudder(deg * DEG);
+        for _ in 0..1500 {
+            sim.step(&FlatWater, &calm);
+        }
+        let (o, r) = (sim.output(&FlatWater, &calm), sim.state.nu[5]);
+        let d = 2.0 * o.speed / r / own.boat.hull.loa;
+        let _ = writeln!(s, "| {deg} | {:.2} | {:.1} | {d:.1} | {:.1} |", o.speed, r / DEG, o.leeway.abs() / DEG);
+    }
+
+    s.push_str(
+        "\n## Wende\n\nTWS 10 kn, TWA 45°, `flat` 0,94; bei t = 0 springt der Sollkurs um 90°.\n\n\
+         | t s | Fahrt kn | Kurs ° | Ruder ° | Rollwinkel ° | Drehrate °/s |\n|--:|--:|--:|--:|--:|--:|\n",
+    );
+    let (mut sim, wind) = start(&y, 10.0, 45.0, 0.94, 2.0);
+    sim.dt = 0.01;
+    sim.state.nu[0] = 3.0;
+    let run = |sim: &mut Sim, t: f64| (0..(t / 0.01).round() as usize).for_each(|_| sim.step(&FlatWater, &wind));
+    run(&mut sim, 120.0);
+    sim.controls.course = 90.0 * DEG;
+    let mut at = 0.0;
+    for t in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0] {
+        run(&mut sim, t - at);
+        at = t;
+        let (roll, _, yaw) = sim.state.q.to_euler();
+        let v = sim.output(&FlatWater, &wind).speed / REF_KNOT;
+        let (rud, r) = (sim.state.rudder / DEG, sim.state.nu[5] / DEG);
+        let _ = writeln!(s, "| {t} | {v:.2} | {:.0} | {rud:.0} | {:.1} | {r:.1} |", yaw / DEG, roll / DEG);
+    }
+
+    let (mut sim, wind) = start(&y, 6.0, 40.0, points[0][5], points[0][6]);
+    sim.dt = 0.01;
+    sim.state.nu[0] = 2.5;
+    sim.settle(&FlatWater, &wind, 500.0).ok_or("kein Gleichgewicht")?;
+    let _ = write!(
+        s,
+        "\n## Kraftbilanz am größten Fahrtverlust, TWS 6 kn, TWA 40°\n\n\
+         Momente im Körpersystem um O. Das Ruder drückt nach Lee und muss vom Kiel mitgetragen werden.\n\n{}",
+        balance(&sim, &wind)
+    );
+    match out {
+        Some(p) => fs::write(p, s)?,
+        None => println!("{s}"),
+    }
+    eprintln!("Kriterium M3: {n_free}/24 mit freiem Gieren, {n_lock}/24 mit gesperrtem");
+    Ok(())
+}
+
 fn main() -> Res<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let nums = |n: usize| -> Res<Vec<f64>> {
@@ -323,7 +515,8 @@ fn main() -> Res<()> {
             }
         }
         Some("report-m2") => report_m2(args.get(1))?,
-        Some(cmd @ ("series" | "series-netz")) => {
+        Some("report-m3") => report_m3(args.get(1))?,
+        Some(cmd @ ("series" | "series-netz" | "series-6dof")) => {
             let a = nums(5)?;
             let (mut sim, wind) = start(&stage(cmd)?, a[0], a[1], a[2], a[3]);
             let comps = Component::ALL.iter().flat_map(|c| ["Fx", "Fy", "Mx"].map(|k| format!("{c:?}_{k}")));
@@ -337,7 +530,7 @@ fn main() -> Res<()> {
                 println!("{}", row.join(","));
             }
         }
-        Some(cmd @ ("balance" | "balance-netz")) => {
+        Some(cmd @ ("balance" | "balance-netz" | "balance-6dof")) => {
             let a = nums(4)?;
             let (mut sim, wind) = start(&stage(cmd)?, a[0], a[1], a[2], a[3]);
             let e = sim.settle(&FlatWater, &wind, 1200.0).ok_or("kein Gleichgewicht in 1200 s")?;

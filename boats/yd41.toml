@@ -60,5 +60,8 @@ kyy = 3.125            # m, 0,25·LOA  (Faustwert, Plan 7.3)
 kzz = 3.125            # m, wie kyy angesetzt
 heave_damping = 0.3    # Dämpfungsgrad, Setzung; nur transient wirksam
 pitch_damping = 0.3    # Dämpfungsgrad, Setzung; nur transient wirksam
-keel_x = 0.0           # m, unbekannt; ohne Wirkung, solange Gieren gesperrt ist
-rudder_x = -5.0        # m, unbekannt; ohne Wirkung, solange Gieren gesperrt ist
+keel_x = 0.0           # m, UNBEKANNT, Mitte Kielsehne
+rudder_x = -5.0        # m, UNBEKANNT, Mitte Rudersehne
+# UNBEKANNT. Annahme: Vorlage 10 % LWL vor dem Viertelpunkt des Kiels
+# (0,22 + 1,19 m). Bestimmt vor allem den Ruderdruck, siehe docs/m3_bericht.md
+sail_x = 1.41          # m vor O

@@ -1,5 +1,8 @@
 //! Kiel und Ruder als Ganzes, wie in der Referenz (YachtMod.py, `Appendage`).
 //! Traglinie mit Streifen folgt in M3.
+pub mod polar;
+pub mod strips;
+
 use crate::boat::FoilData;
 use crate::units::DEG;
 use core::f64::consts::PI;

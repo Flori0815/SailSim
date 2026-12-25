@@ -1,4 +1,5 @@
 //! Massenmatrix um O, Coriolis-Terme, Zwangsbedingungen, RK4.
+use crate::foil::strips::{Gamma, N_STRIPS};
 use crate::math::*;
 use libm::log;
 
@@ -9,6 +10,12 @@ pub struct State {
     pub q: Quat,
     /// [u, v, w, p, q, r] im Körpersystem
     pub nu: Vec6,
+    /// Zirkulation je Streifen, m²/s
+    pub gamma: Gamma,
+    /// Ruderwinkel, rad, positiv = dreht nach Steuerbord
+    pub rudder: f64,
+    /// Integralanteil des Autopiloten, rad
+    pub pilot: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -16,15 +23,32 @@ pub struct Derivative {
     pos: Vec3,
     q: Quat,
     nu: Vec6,
+    pub gamma: Gamma,
+    pub rudder: f64,
+    pub pilot: f64,
 }
 
 impl State {
     pub fn derivative(&self, accel: Vec6) -> Derivative {
         let (v, w) = split(&self.nu);
-        Derivative { pos: self.q.rotate(v), q: self.q.rate(w), nu: accel }
+        Derivative {
+            pos: self.q.rotate(v),
+            q: self.q.rate(w),
+            nu: accel,
+            gamma: [0.0; N_STRIPS],
+            rudder: 0.0,
+            pilot: 0.0,
+        }
     }
     fn advance(&self, k: f64, d: &Derivative) -> Self {
-        Self { pos: self.pos + d.pos * k, q: self.q.axpy(k, d.q), nu: add6(&self.nu, &scale6(&d.nu, k)) }
+        Self {
+            pos: self.pos + d.pos * k,
+            q: self.q.axpy(k, d.q),
+            nu: add6(&self.nu, &scale6(&d.nu, k)),
+            gamma: core::array::from_fn(|i| self.gamma[i] + k * d.gamma[i]),
+            rudder: self.rudder + k * d.rudder,
+            pilot: self.pilot + k * d.pilot,
+        }
     }
 }
 

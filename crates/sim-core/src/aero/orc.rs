@@ -109,6 +109,12 @@ impl Aero {
         if aws < 1e-12 {
             return AeroForces { z_ce: plan.z_sails, ..Default::default() };
         }
+        // Kommt der scheinbare Wind von der anderen Seite (Wende, Rollen), stehen auch
+        // die Segel dort: spiegeln statt die Tabelle mit negativem Winkel zu lesen
+        if wind_sails.1 < 0.0 {
+            let m = self.forces(plan, (wind_sails.0, -wind_sails.1), (wind_hull.0, -wind_hull.1), flat);
+            return AeroForces { awa: -m.awa, sail_heel: -m.sail_heel, windage_heel: -m.windage_heel, ..m };
+        }
         let awa = atan2(wind_sails.1, wind_sails.0);
         let (sa, ca) = (sin(awa), cos(awa));
         let awa_deg = awa / DEG;

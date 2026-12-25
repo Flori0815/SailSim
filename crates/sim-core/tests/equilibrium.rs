@@ -8,7 +8,7 @@ use sim_core::units::{DEG, REF_KNOT};
 fn settle(y: &Yacht, tws_kn: f64, twa_deg: f64, flat: f64, red: f64, dt: f64) -> Settled {
     let wind = LogWind::from_twa(tws_kn * REF_KNOT, twa_deg * DEG);
     let mut sim = Sim::new(y.clone(), SimState::at_rest(), dt);
-    sim.controls = Controls { flat, red, course: 0.0 };
+    sim.controls = Controls { flat, red, course: 0.0, ..Controls::default() };
     sim.settle(&FlatWater, &wind, 1200.0).expect("kein Gleichgewicht")
 }
 
@@ -40,7 +40,7 @@ fn halving_the_step_changes_nothing() {
     let run = |dt: f64| {
         let wind = LogWind::from_twa(14.0 * REF_KNOT, 52.0 * DEG);
         let mut sim = Sim::new(y.clone(), SimState::at_rest(), dt);
-        sim.controls = Controls { flat: 0.8, red: 2.0, course: 0.0 };
+        sim.controls = Controls { flat: 0.8, red: 2.0, course: 0.0, ..Controls::default() };
         let every = (1.0 / dt).round() as usize;
         (0..60)
             .map(|_| {
@@ -65,7 +65,7 @@ fn port_and_starboard_tack_are_mirrored() {
     let run = |twa: f64| {
         let wind = LogWind::from_twa(14.0 * REF_KNOT, twa * DEG);
         let mut sim = Sim::new(y.clone(), SimState::at_rest(), DEFAULT_DT);
-        sim.controls = Controls { flat: 0.8, red: 2.0, course: 0.0 };
+        sim.controls = Controls { flat: 0.8, red: 2.0, course: 0.0, ..Controls::default() };
         for _ in 0..12_000 {
             sim.step(&FlatWater, &wind);
         }
@@ -137,7 +137,7 @@ fn starts_forward_from_rest() {
         let at = format!("TWS {} TWA {}", r[0], r[1]);
         let wind = LogWind::from_twa(r[0] * REF_KNOT, r[1] * DEG);
         let mut sim = Sim::new(y.clone(), SimState::at_rest(), DEFAULT_DT);
-        sim.controls = Controls { flat: r[5], red: r[6], course: 0.0 };
+        sim.controls = Controls { flat: r[5], red: r[6], course: 0.0, ..Controls::default() };
         // Alle Kräfte gehen mit Geschwindigkeit², also Anfahrzeit ~ 1/TWS.
         // Gemessen rund 210 kn·s auf TWA 40, mit Reserve 300.
         let deadline = 300.0 / r[0];

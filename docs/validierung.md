@@ -1,6 +1,7 @@
 # Validierung
 
-Zahlen: [m1_bericht.md](m1_bericht.md) und [m2_bericht.md](m2_bericht.md). Ein VPP ist ein Modell,
+Zahlen: [m1_bericht.md](m1_bericht.md), [m2_bericht.md](m2_bericht.md) und
+[m3_bericht.md](m3_bericht.md). Ein VPP ist ein Modell,
 keine Messung. M1 zeigt, dass Kern und Formeln richtig **umgesetzt** sind, nicht
 dass sie die Wirklichkeit treffen.
 
@@ -9,6 +10,11 @@ dass sie die Wirklichkeit treffen.
 Keine. Die Schwerpunkthöhe folgt in M2 planmäßig aus dem Ziel-GM, 2,303 m =
 GZ(10°)/sin 10°. Der 10°-Punkt ist dadurch kein unabhängiger Test, 20° und 30°
 sind es.
+
+Der Vergleich in M3 hebt außerdem GZ des Netzes auf die Vorgabe
+(`Component::StabilityFit`). Das ist kein Kalibrieren am Ergebnis, sondern trennt
+zwei Fragen: Die Abweichung der Rumpfform (M2) soll nicht die Streifen verfälschen.
+Außerhalb dieses Vergleichs ist die Korrektur aus.
 
 ## Setzungen (ohne Quelle, nur transient wirksam)
 
@@ -50,6 +56,62 @@ ohne Ergebnis.
 Auflösen lässt sich das mit dem Linienriss der YD-41 oder mit der Entscheidung,
 die Spantform ausdrücklich an GZ zu kalibrieren.
 
+## M3: Kriterium nicht an allen Punkten erfüllt
+
+Verlangt sind 3 % Fahrt und 2° Krängung. Erfüllt sind 19 von 24 Punkten mit freiem
+Gieren und 23 von 24 mit gesperrtem. Die Referenz kennt kein Giergleichgewicht, nur
+der gesperrte Fall vergleicht also dieselbe Aufgabe.
+
+**Hart am Wind (6/40, 6/52, 10/40, 14/40): Ruderdruck.** Das Boot ist mit der
+Annahme `sail_x` = 1,41 m leegierig. Das Ruder drückt nach Lee, der Kiel muss mehr
+Seitenkraft liefern, Abdrift und Widerstand steigen. Bei 6/40 kostet das
+rund 6 %; mit gesperrtem Gieren sind es 0,5 %. `sail_x` ist unbekannt. Kleinere Werte
+verbessern diese Punkte (Tabelle im Bericht), sie deshalb zu wählen wäre Kalibrieren.
+
+**10/40 verfehlt auch ohne Ruderdruck knapp** (−3,15 %). Die Abdrift ist dort 1° größer als
+in der Referenz. Vermutung: Die Streifen sehen die
+gekrängte Anströmung, die Referenz verkleinert die Seitenkraft anders. Nicht geprüft.
+
+**20/90: Gleichgewicht vorhanden, aber instabil.** Mit gesperrtem Gieren und
+festem Ruder verschwindet das Giermoment bei etwa −10,6°; dort liegen Fahrt
+(rund −2 %) und Krängung (rund −1°) im Kriterium. Lässt man das Gieren frei, luvt das Boot bei
+festem Ruder an. Der Autopilot fängt es ab, schwingt aber langsam auf, bis es in
+die Sonne schießt. Seine Verstärkungen sind Setzungen und wurden nicht für diesen
+Punkt nachgestellt. Mit bekannter GZ-Kurve jenseits 30° neu prüfen.
+
+**Start nahe am Gleichgewicht.** Die Punkte starten mit der Fahrt der Referenz.
+Aus 2 m/s Fahrt ergaben sich dieselben Gleichgewichte; 20/90 scheiterte auch dort.
+
+### Annahmen in M3
+
+| Größe | Wert | Wirkung |
+|---|---|---|
+| Segeldruckpunkt `sail_x` | 1,41 m vor O (Vorlage 10 % LWL) | **Gleichgewicht**, Ruderdruck |
+| Lage Kiel / Ruder | 0 / −5,0 m | **Gleichgewicht**, Drehkreis |
+| Seitenkraft Rumpf | halber Rumpftiefgang | gering, Rollmoment |
+| Ruder: Anschlag, Stellrate, Verzug | 35°, 15 °/s, 0,2 s | nur Manöver |
+| Autopilot KP, KD, KI | 1,0 / 1,5 s / 0,1 1/s | nur Manöver und Stabilität |
+| Crew-Moment unter 20° Windwinkel | ausgeblendet | nur Wende |
+| Profil rückwärts angeströmt | wie vorwärts | nur jenseits 90° |
+| Wirbelkern Kielnachlauf am Ruder | halbe Streifenbreite | gering |
+
+Kielprofil NACA 0020 und Ruder NACA 0010 folgen den Dickenverhältnissen der Referenz.
+
+### Geprüft
+
+- Elliptischer Flügel gegen Prandtl: Auftrieb und induzierter Widerstand auf 3 %.
+- Rollen klingt ab und in Fahrt viel schneller als im Stand. Wellen- und
+  Reibungsdämpfung des Rumpfs im Rollen fehlen, im Stand klingt es real also
+  wahrscheinlich schneller ab. Messwerte gibt es nicht.
+- Wende gelingt, beide Richtungen sind gespiegelt gleich. Der Autopilot überschießt
+  dabei um rund 30°.
+- Drehkreis gespiegelt gleich. Der Durchmesser bei 30° Ruder (1,3 LüA) ist klein;
+  ohne Quelle für die YD-41 weder bestätigt noch widerlegt.
+
+Die Manövertests fanden zwei Fehler aus M1: Segelbeiwerte bei negativem
+scheinbarem Windwinkel und das Vorzeichen im Krängungsfaktor des induzierten
+Widerstands. Gleichgewichte waren nicht betroffen.
+
 ## Befunde zur Referenz
 
 Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.
@@ -76,9 +138,10 @@ Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.
 
 ## Hinweise für die nächsten Stufen
 
-- Das Munk-Moment im Rollen (Drift bei Krängung) verschiebt das Gleichgewicht um
-  bis zu 0,7°. In M3 (Grenze 2°) einschalten und einrechnen.
-- Die Zeitreihe ändert sich zwischen 10 ms und 0,6 ms Schritt nicht sichtbar. Für M1
-  reichen 10 ms; mit Streifen und Zirkulation in M3 neu prüfen.
+- Das Munk-Moment wirkt ab M3 nur um die Hochachse und nur mit der Zusatzmasse des
+  Rumpfs. Der Rollanteil (früher bis 0,7° Krängung) entfällt: bei waagerechter Fahrt
+  hebt ihn die Spiegelung an der Oberfläche auf.
+- Die Zeitreihe ändert sich zwischen 10 ms und 0,6 ms Schritt nicht sichtbar.
+  10 ms reichen auch mit Streifen: Wende mit 5 ms gleich auf 0,2 %.
 - Mit vollem Tuch bei 20 kn hoch am Wind bleibt das Boot überpowert quer liegen.
   Das liegt außerhalb des Gültigkeitsbereichs, nicht außerhalb des Codes.

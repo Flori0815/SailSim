@@ -33,6 +33,7 @@ jobs:
         run: |
           cargo run --release -p sim-cli -- report docs/m1_bericht.md
           cargo run --release -p sim-cli -- report-m2 docs/m2_bericht.md
+          cargo run --release -p sim-cli -- report-m3 docs/m3_bericht.md
           git diff --exit-code docs
 
   reference:
