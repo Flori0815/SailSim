@@ -121,3 +121,8 @@ Grund wird auf die Ruhewassertiefe gestaucht. JONSWAP mit γ = 3,3, 32 Wellen gl
 
 Das Wellenfeld wird je Zeitschritt einmal ausgewertet, in Zeitmitte an der vorausgerechneten Lage. Die Hydrostatik
 folgt der Lage in jeder RK4-Stufe.
+
+## Propeller, Welle, Bugstrahltunnel
+
+`boat.rs`: D = ½ ρ V² (0,81 · PIPA + 0,07 · π/4 · d²). PIPA nach ORC VPP Documentation 2025, Gl. 6.17 bis 6.23, aus Maßen von
+Welle, Bock und Nabe. Festpropeller rechnen mit dem Durchmesser. Ohne Angabe in der Bootsdatei null.

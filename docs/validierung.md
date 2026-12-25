@@ -202,20 +202,35 @@ Zahlen in [m6_bericht.md](m6_bericht.md), Quellen je Zahl in `boats/dehler37_18.
 **Zwei unabhängige Vergleiche am selben Rumpf:**
 
 - Gemessene Polare der Dehler 37 CWS mit 1,80 m Kiel (Yachting World 1/1995, 6 bis 7 kn Wind):
-  alle 14 Punkte liegen höchstens 10 % neben dem Band aus 6 und 7 kn. Gegen die Bandmitte
-  allein wären es 8 von 14. Hoch am Wind rechnet das Modell zu schnell, tief raumschots zu langsam.
+  13 von 14 Punkten liegen höchstens 10 % neben dem Band aus 6 und 7 kn (Fehlstelle 150° mit −10,3 %).
+  Gegen die Bandmitte allein wären es 9 von 14. Hoch am Wind rechnet das Modell zu schnell, tief raumschots zu langsam.
   Offen: Der Wind wurde vermutlich am Masttopp gemessen, das Modell bezieht ihn auf 10 m Höhe.
-- ORC-Zertifikat einer Dehler 36 CWS: 24 von 35 Punkten innerhalb 5 %, 32 innerhalb 10 %.
-  Die drei Ausreißer sind der Kreuzkurs bei 6 bis 10 kn (+11 bis +12 %).
+- ORC-Zertifikat einer Dehler 36 CWS: 25 von 35 Punkten innerhalb 5 %, 33 innerhalb 10 %.
+  Die zwei Ausreißer sind der Kreuzkurs bei 8 und 10 kn (+11 %).
 
 **Zu schnell hoch am Wind.** Beide Vergleiche zeigen dasselbe. Um auf die ORC-Fahrt zu kommen,
-fehlen bei 10 kn Wind rund 270 N Widerstand, etwa ein Viertel des Vortriebs. Nicht modelliert sind
-Welle und Propeller; das Zertifikat nennt eine freiliegende Welle mit Faltpropeller. Ob das reicht,
-ist nicht geprüft. Weitere mögliche Ursachen: Segelbeiwerte der ORC-Fassung von 2021 gegen die hier
-verwendeten älteren, abgegriffene Maße von Rigg und Kiel, angenommener Crewhebel. Der Dreiblattpropeller
-der Obrigado fehlt ebenfalls.
+fehlen bei 10 kn Wind rund 250 N Widerstand, etwa ein Viertel des Vortriebs. Propeller und Welle erklären davon
+wenig: Sie sind eingerechnet und machen dort 18 N aus (bei 6 kn Wind 10 von vorher 88 N). Weitere mögliche Ursachen:
+Segelbeiwerte der ORC-Fassung von 2021 gegen die hier verwendeten älteren, abgegriffene Maße von Rigg und Kiel,
+angenommener Crewhebel.
 
-**Fehlerband.** Streuung der Eingangsgrößen (Moment, BWL, Flügelkiel, Masse) mal beobachtete
+**Propeller, Welle, Bugstrahltunnel.** Eigene, abschaltbare Komponente, nur wo die Bootsdatei sie nennt; bei der YD-41
+null, M1 bis M5 bleiben unverändert.
+
+- Welle und Propeller nach ORC VPP Documentation 2025, Abschnitt 6.2. Mit den Maßen des Zertifikats 03420001HLM liefert
+  die Formel 0,00507 m², das Zertifikat nennt 0,0051 m².
+- Das Testboot hatte laut Yachting World einen Faltpropeller auf Welle. Dadurch wird die Testpolare hoch am Wind besser,
+  raumschots schlechter: ein Punkt fällt knapp aus dem Band. Das bleibt so stehen.
+- Obrigado: Dreiblatt-Drehflügelpropeller auf 30-mm-Welle, Wellenmaße vom Zertifikat des gleichen Rumpfs übernommen.
+  Die Nabe ist ungemessen; Bereich 0,055 m (Faltpropeller) bis 0,12 m (Obergrenze der ORC), Nennwert die Mitte.
+- Bugstrahltunnel: Beiwert 0,07 auf den Querschnitt (Stuntz, sorgfältig verkleidet, zitiert in Beveridge, *Design and
+  Performance of Bow Thrusters*, NSRDC 1971, S. 17). Holtrop und Mennen geben umgerechnet 0,024 bis 0,096 an (nur aus
+  zweiter Hand gelesen). Scharfkantige Öffnungen können mehr kosten. Durchmesser 185 mm ist angenommen.
+- Zusammen rund 40 N bei 6 kn: 0,3 bis 0,7 % Fahrt ab 12 kn Wind, 3 % bei 6 kn. Voraussetzung ist, dass die Blätter
+  beim Segeln wirklich in Segelstellung stehen; blockiert quer wären es rund 107 N.
+- Der Widerstand greift vereinfacht in O an, ohne Stampf- und Giermoment und ohne Einfluss auf die Ruderanströmung.
+
+**Fehlerband.** Streuung der Eingangsgrößen (Moment, BWL, Flügelkiel, Masse, Propellernabe) mal beobachtete
 Modellabweichung bei ähnlichem Windwinkel (±10°). Der Nennwert bleibt unkorrigiert. Hoch am Wind ist
 die untere Grenze daher die realistischere Annahme. Über 135° gilt die Abweichung nur für 6 bis 7 kn
 Wind und ist auf andere Stärken übertragen.
@@ -236,7 +251,7 @@ Kielprofil der Streifen NACA 0020 bei 17,5 % Dicke. Das Crewmoment der Referenz 
 hin. Wer früher refft, ist etwas langsamer.
 
 **Am Boot zu messen**, nach Nutzen sortiert: Flügelspannweite und -sehne, Kielsehnen, GM durch
-Krängungsversuch, P, E, I, J. Den Modellfehler zeigt aber nur ein Vergleich mit geloggten Fahrten.
+Krängungsversuch, P, E, I, J, Nabendurchmesser des Propellers, freie Wellenlänge, Tunneldurchmesser. Den Modellfehler zeigt aber nur ein Vergleich mit geloggten Fahrten.
 
 ## M7: Seegang
 
@@ -263,7 +278,7 @@ Geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche s
 ergibt 108 N statt 299 N, ist also keine Verbesserung.
 
 **Folge:** Der Fahrtverlust im Seegang ist zu klein. Am Wind sind es 1 bis 5 %, bei 10 kn Wind und 1,5 m Welle wird das
-Boot sogar 3 % schneller. Für Törnplanung gelten deshalb weiter nur die Glattwasser-Polaren.
+Boot sogar 4 % schneller. Für Törnplanung gelten deshalb weiter nur die Glattwasser-Polaren.
 
 ### Annahmen in M7
 

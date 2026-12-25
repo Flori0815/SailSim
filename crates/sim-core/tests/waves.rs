@@ -54,9 +54,9 @@ fn field_obeys_linear_equations() {
         let d = |f: &dyn Fn(Vec3) -> f64, i: usize| (f(p + e[i] * h) - f(p - e[i] * h)) / (2.0 * h);
         let div: f64 = (0..3).map(|i| d(&|q| w.velocity(q, t).dot(e[i]), i)).sum();
         close("Divergenz", div / a, 0.0, 0.0, 1e-3);
-        for i in 0..3 {
+        for (i, axis) in e.iter().enumerate() {
             let grad = d(&|q| w.dynamic_pressure(q, t), i);
-            close("Impuls", RHO_WATER * w.acceleration(p, t).dot(e[i]) / a, -grad / a, 1e-3, 1.0);
+            close("Impuls", RHO_WATER * w.acceleration(p, t).dot(*axis) / a, -grad / a, 1e-3, 1.0);
         }
         if depth.is_finite() {
             close("Grund", w.velocity(Vec3::new(1.0, 2.0, depth), t).z / a, 0.0, 0.0, 1e-3);

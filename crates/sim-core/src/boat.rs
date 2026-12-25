@@ -1,4 +1,6 @@
 //! Bootsdaten, wie sie in `boats/*.toml` stehen. Einheiten: SI, GZ in Grad/m.
+use crate::units::DEG;
+use libm::sin;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -13,6 +15,74 @@ pub struct Boat {
     pub dynamics: DynamicsData,
     /// Crew auf der hohen Seite; ohne Angabe die Formel der Referenz
     pub crew: Option<CrewData>,
+    /// Ohne Angabe kein Widerstand, wie in der Referenz
+    pub propeller: Option<PropellerData>,
+    pub bow_thruster: Option<ThrusterData>,
+}
+
+/// Propeller auf freiliegender Welle, Maße nach ORC VPP Documentation 2025, Bild 6.3
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PropellerData {
+    pub kind: PropellerKind,
+    pub blades: u8,
+    /// PRD
+    pub diameter: f64,
+    /// PHD, PHL
+    pub hub_diameter: f64,
+    pub hub_length: f64,
+    /// PSD, ESL; PSA in Grad gegen den Rumpf
+    pub shaft_diameter: f64,
+    pub shaft_length: f64,
+    pub shaft_angle_deg: f64,
+    /// Wellenbock: Dicke ST1, Nabenlänge ST2, Nabendurchmesser ST4, Höhe ST5
+    pub strut_thickness: f64,
+    pub strut_hub_length: f64,
+    pub strut_hub_diameter: f64,
+    pub strut_height: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PropellerKind {
+    /// Faltpropeller
+    Folding,
+    /// Drehflügelpropeller, Blätter in Segelstellung
+    Feathering,
+    /// Festpropeller, blockiert
+    Solid,
+}
+
+impl PropellerData {
+    /// PIPA in m², ORC VPP Documentation 2025, Gl. 6.17 bis 6.23
+    pub fn pipa(&self) -> f64 {
+        let s = sin(self.shaft_angle_deg * DEG);
+        let bare = self.shaft_length - self.strut_hub_length - self.hub_length;
+        let shaft = self.shaft_diameter * bare + self.strut_hub_diameter * (self.strut_hub_length + self.hub_length);
+        let strut = 0.03 * self.strut_thickness * (self.strut_height - 0.5 * self.strut_hub_diameter);
+        let hub = |limit: f64| {
+            let d = 0.9 * self.hub_diameter.min(limit * self.shaft_diameter);
+            d * d * [0.65, 0.70, 0.754][(self.blades.clamp(2, 4) - 2) as usize]
+        };
+        let propeller = match self.kind {
+            PropellerKind::Folding => hub(3.5),
+            PropellerKind::Feathering => hub(4.0),
+            PropellerKind::Solid => {
+                self.diameter * self.diameter * [0.10, 0.12, 0.144][(self.blades.clamp(2, 4) - 2) as usize]
+            }
+        };
+        let near = if self.shaft_length < self.diameter { 0.5 } else { 1.0 };
+        ((0.04 + s * s * s) * shaft + strut + propeller) * near
+    }
+}
+
+/// Querstrahlanlage im Bug, offener Tunnel
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThrusterData {
+    pub diameter: f64,
+    /// Widerstand beider Öffnungen, bezogen auf den Tunnelquerschnitt
+    pub drag: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -115,6 +185,15 @@ pub struct DynamicsData {
 }
 
 impl Boat {
+    /// Widerstandsfläche (Beiwert mal Fläche) von Welle mit Propeller und von Bugstrahltunnel, m²
+    pub fn propulsion_area(&self) -> [f64; 2] {
+        [
+            // ORC Gl. 6.16
+            self.propeller.map_or(0.0, |p| 0.81 * p.pipa()),
+            self.bow_thruster.map_or(0.0, |t| t.drag * 0.25 * core::f64::consts::PI * t.diameter * t.diameter),
+        ]
+    }
+
     pub fn from_toml(text: &str) -> Result<Self, String> {
         toml::from_str(text).map_err(|e| e.to_string())
     }

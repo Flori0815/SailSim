@@ -6,7 +6,7 @@ läuft, das GZ-Kriterium ist aber noch nicht erfüllt, siehe docs/validierung.md
 **M3** (Kiel und Ruder als Streifen, 6 DOF, Autopilot) läuft; 19 von 24 Punkten erfüllen
 das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind, ist raumschots
 aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft.
-**M6** (Obrigado, Dehler 37 mit Flügelkiel): Testpolare erfüllt, Polare mit Fehlerband für Routing in `polars/`.
+**M6** (Obrigado, Dehler 37 mit Flügelkiel): 13 von 14 Punkten der Testpolare erfüllt, Propeller, Welle und Bugstrahltunnel eingerechnet, Polare mit Fehlerband für Routing in `polars/`.
 **M7** (Seegang): Bewegungen treffen Capytaine auf 2 %. Der Zusatzwiderstand ist höchstens etwa halb so groß wie nach Gerritsma und Beukelman.
 
 ```bash

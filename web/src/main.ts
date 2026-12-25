@@ -237,7 +237,7 @@ const boatRow = el("div", { className: "group" });
 choice(boatRow, BOATS, boat, (id) => (location.search = `?boot=${id}`));
 const boatHint = el("p", {
   className: "hint",
-  textContent: boat === "obrigado" ? "Kielflügel und Stabilität sind geschätzt. Die Trimmhilfe stammt von der YD-41." : "",
+  textContent: boat === "obrigado" ? "Kielflügel, Stabilität, Propellernabe und Bugstrahltunnel sind geschätzt. Die Trimmhilfe stammt von der YD-41." : "",
 });
 
 $("controls").append(

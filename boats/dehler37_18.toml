@@ -61,6 +61,21 @@ hbi = 1.4              # RISS (Plan 7.3)
 mass = 160.0           # Annahme: 2 Personen (Plan 11)
 arm = 1.2              # Annahme: im Cockpit auf der hohen Seite
 
+# Maße aus dem ORC-Zertifikat 03420001HLM (Dehler 36 CWS, gleicher Rumpf)
+[propeller]
+kind = "folding"
+blades = 2
+diameter = 0.422       # PRD
+hub_diameter = 0.055   # PHD
+hub_length = 0.153     # PHL
+shaft_diameter = 0.030 # PSD
+shaft_length = 1.130   # ESL
+shaft_angle_deg = 19.1 # PSA
+strut_thickness = 0.042 # ST1
+strut_hub_length = 0.130 # ST2
+strut_hub_diameter = 0.062 # ST4
+strut_height = 0.235   # ST5
+
 [dynamics]
 cog = [0.0, 0.0, 0.0]  # nur Stufe A, sonst aus GM
 kxx = 1.31             # 0,375·BOA (Plan 7.3)

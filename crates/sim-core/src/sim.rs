@@ -69,9 +69,10 @@ pub enum Component {
     Main,
     Jib,
     Diffraction,
+    Propulsion,
 }
 
-pub const N_COMP: usize = 20;
+pub const N_COMP: usize = 21;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
@@ -102,6 +103,7 @@ impl Component {
         Self::Main,
         Self::Jib,
         Self::Diffraction,
+        Self::Propulsion,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -125,6 +127,7 @@ impl Component {
             Self::Main => "Groß (Streifen)",
             Self::Jib => "Fock (Streifen)",
             Self::Diffraction => "Beugung der Wellen",
+            Self::Propulsion => "Propeller, Welle, Bugstrahltunnel",
         }
     }
 }
@@ -663,6 +666,7 @@ impl Sim {
             ),
             (Component::HullFriction, row(track, -hydro.hull_friction, 0.0, 0.0, 0.0)),
             (Component::AppendageFriction, row(track, -hydro.appendage_friction, 0.0, 0.0, 0.0)),
+            (Component::Propulsion, row(track, -hydro.propulsion, 0.0, 0.0, 0.0)),
             (Component::Residuary, row(track, -residuary, 0.0, 0.0, 0.0)),
             (Component::Induced, row(track, -hydro.induced, 0.0, 0.0, 0.0)),
             (Component::SideForce, row(track, 0.0, -hydro.side, -hydro.rm_side, 0.0)),

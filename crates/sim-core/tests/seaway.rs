@@ -79,8 +79,9 @@ fn memory_reproduces_damping_and_added_mass() {
     }
     // gleichförmige Fahrt strahlt nicht
     let (_, b) = s.coefficients(1e-4);
-    for i in 0..6 {
-        close("B(0)", b[i][i] / s.coefficients(2.5).1[i][i], 0.0, 0.0, 1e-3);
+    let peak = s.coefficients(2.5).1;
+    for (i, (row, top)) in b.iter().zip(&peak).enumerate() {
+        close("B(0)", row[i] / top[i], 0.0, 0.0, 1e-3);
     }
 }
 

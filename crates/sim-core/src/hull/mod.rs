@@ -36,6 +36,8 @@ pub struct Hydro {
     gz: Linear,
     residuary: crate::tables::ResiduarySurface,
     keel_residuary: Linear,
+    /// Welle mit Propeller und Bugstrahltunnel, Widerstandsfläche m²
+    propulsion_area: f64,
 }
 
 /// Beträge in Luv/Lee-Darstellung: Widerstand > 0 bremst, `side` > 0 zeigt nach
@@ -46,6 +48,8 @@ pub struct HydroForces {
     pub residuary: f64,
     pub hull_friction: f64,
     pub appendage_friction: f64,
+    /// Welle, Propeller, Bugstrahltunnel
+    pub propulsion: f64,
     /// inklusive Krängungsfaktor
     pub induced: f64,
     /// senkrecht zur gekrängten Mittschiffsebene
@@ -59,7 +63,7 @@ pub struct HydroForces {
 
 impl HydroForces {
     pub fn drag(&self) -> f64 {
-        self.residuary + self.hull_friction + self.appendage_friction + self.induced
+        self.residuary + self.hull_friction + self.appendage_friction + self.propulsion + self.induced
     }
     pub fn righting(&self) -> f64 {
         self.rm_gz + self.rm_speed + self.rm_crew + self.rm_side
@@ -97,6 +101,7 @@ impl Hydro {
             gz: Linear::new(&h.gz_heel_deg, &h.gz_m).expect("GZ-Kurve"),
             residuary: t.residuary.clone(),
             keel_residuary: t.rrk.clone(),
+            propulsion_area: b.propulsion_area().iter().sum(),
         }
     }
 
@@ -188,6 +193,7 @@ impl Hydro {
             residuary,
             hull_friction,
             appendage_friction,
+            propulsion: q * self.propulsion_area,
             induced,
             side,
             rm_gz: sgn * self.gz.eval(phi_deg) * self.mass * G,
