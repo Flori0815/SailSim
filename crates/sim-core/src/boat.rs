@@ -27,8 +27,17 @@ pub struct HullData {
     pub mass: f64,
     pub loa: f64,
     pub boa: f64,
+    /// Spant über Wasser: 1 = gerade, größer = bauchiger direkt über der Wasserlinie
+    pub topside_exp: f64,
+    /// Decksbreite am Spiegel, m; 0 = spitzes Heck
+    pub transom_beam: f64,
     pub freeboard_fwd: f64,
     pub freeboard_aft: f64,
+    /// Längslage des Verdrängungsschwerpunkts, m vor O
+    pub lcb: f64,
+    /// metazentrische Höhe, bestimmt den Schwerpunkt über das Rumpfnetz
+    pub gm: f64,
+    /// GZ-Kurve, nur Stufe A (M1) und Vergleich
     pub gz_heel_deg: Vec<f64>,
     pub gz_m: Vec<f64>,
 }
@@ -64,10 +73,14 @@ pub struct JibData {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicsData {
+    /// nur Stufe A; mit Rumpfnetz folgt der Schwerpunkt aus GM und Trimm null
     pub cog: [f64; 3],
     pub kxx: f64,
     pub kyy: f64,
     pub kzz: f64,
+    /// Dämpfungsgrad Tauchen und Stampfen (Wellenabstrahlung, konstant linear)
+    pub heave_damping: f64,
+    pub pitch_damping: f64,
     pub keel_x: f64,
     pub rudder_x: f64,
 }

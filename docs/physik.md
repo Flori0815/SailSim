@@ -1,4 +1,4 @@
-# Physik, Stand M1
+# Physik, Stand M2
 
 ## Koordinaten
 
@@ -11,7 +11,8 @@ Krängung und Abdrift werden positiv nach Lee ausgegeben.
     (M + A) ν̇ + C(ν) ν = Σ τ_i + Gᵀλ      G ν̇ = Vorgabe
 
 C(ν)ν folgt für M und A gemeinsam aus Kirchhoffs Gleichungen (`body::kirchhoff`).
-Tauchen, Stampfen und Gieren sind in M1 über G gesperrt. Die Sperren beziehen
+Mit GZ-Kurve (M1) sind Tauchen, Stampfen und Gieren über G gesperrt, mit
+Rumpfnetz (M2) nur das Gieren. Die Sperren beziehen
 sich auf den **Horizont**, nicht auf den gekrängten Körper. λ sind die
 Reaktionen, also das, was Auftrieb und Ruder ab M2/M3 leisten müssen.
 
@@ -32,6 +33,18 @@ Alle Formeln wie Python-VPP; Funktionsnamen stehen im Quelltext.
 | Induziert | je Träger aus Seitenkraft und effektiver Spannweite |
 | Seitenkraft | linear in der Abdrift: Rumpf, Kiel, Ruder |
 | Momente | GZ-Kurve, Fahrtanteil, Crew, Hebel der Seitenkraft |
+
+## Rumpfnetz (M2)
+
+`hull/form.rs` erzeugt den Rumpf aus Hauptmaßen, `hull/mesh.rs` schneidet das Netz
+an `WaterSurface::elevation` und integriert hydrostatischen plus dynamischen Druck.
+Froude-Krylov-Kräfte kommen damit in M7 ohne Änderung am Rumpf dazu. Kiel und
+Ruder sind als Volumenkörper im selben Netz.
+
+Der Schwerpunkt folgt aus GM und trimmfreier Schwimmlage. Tauchen und Stampfen
+sind konstant linear gedämpft. Die Segelkräfte erzeugen nun ein Stampfmoment, die
+Widerstände greifen vereinfacht in O an. Die Stabilität in Fahrt und die Crew
+bleiben wie in Stufe A.
 
 ## Was die Referenz nicht hat (nur transient wirksam)
 

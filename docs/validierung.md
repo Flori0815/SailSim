@@ -1,12 +1,14 @@
 # Validierung
 
-Zahlen für alle Punkte: [m1_bericht.md](m1_bericht.md). Ein VPP ist ein Modell,
+Zahlen: [m1_bericht.md](m1_bericht.md) und [m2_bericht.md](m2_bericht.md). Ein VPP ist ein Modell,
 keine Messung. M1 zeigt, dass Kern und Formeln richtig **umgesetzt** sind, nicht
 dass sie die Wirklichkeit treffen.
 
 ## Kalibrierfaktoren
 
-Keine.
+Keine. Die Schwerpunkthöhe folgt in M2 planmäßig aus dem Ziel-GM, 2,303 m =
+GZ(10°)/sin 10°. Der 10°-Punkt ist dadurch kein unabhängiger Test, 20° und 30°
+sind es.
 
 ## Setzungen (ohne Quelle, nur transient wirksam)
 
@@ -20,6 +22,33 @@ Keine.
 
 Trägheitsradien und Schwerpunkt in `boats/yd41.toml` sind geschätzt. Ein Test
 belegt, dass sie das Gleichgewicht nicht verändern.
+
+Dämpfungsgrad Tauchen und Stampfen (0,3) in `boats/yd41.toml`: ebenfalls Setzung,
+nur transient wirksam.
+
+## M2: GZ-Kriterium nicht erfüllt
+
+Das Netz liefert bei 10° / 20° / 30° Krängung −5 % / −14 % / −19 % gegenüber der
+Vorgabe, erlaubt sind 5 %.
+
+**Die Integration ist nicht die Ursache.** Der Quader trifft Auftrieb und GZ auf
+Rundungsfehler, GM und Rollperiode im Rahmen der Auswertung (1e-5 und 0,1 %). Ein
+doppelt so feines Rumpfnetz ändert GZ um weniger als 0,5 %. In der Simulation
+stimmen Punkte mit wenig Krängung auf 0,1 % Fahrt mit der Referenz überein.
+
+**Die Ursache ist wahrscheinlich die Rumpfform.** Bekannt sind nur Hauptmaße. Was
+GZ bei 20–30° bestimmt, steht nicht darin: wie weit der Spant direkt über der
+Wasserlinie ausfällt und wie völlig die Wasserlinie ist. Die Grundannahme (gerade
+Bordwand) ist die einfachste. Bauchigere Spanten und 4 % weniger benetzte Fläche
+erfüllen das Kriterium. Das zeigt nur, dass die Vorgabe mit den Hauptmaßen
+*verträglich* ist. Eine Variante auszuwählen, weil sie passt, wäre Kalibrieren.
+
+**Auch die Vorgabe ist ungeprüft.** Sie steht im Repo ohne Herkunft als fünf runde
+Werte. Eine kurze Suche nach veröffentlichten Stabilitätsdaten der YD-41 blieb
+ohne Ergebnis.
+
+Auflösen lässt sich das mit dem Linienriss der YD-41 oder mit der Entscheidung,
+die Spantform ausdrücklich an GZ zu kalibrieren.
 
 ## Befunde zur Referenz
 

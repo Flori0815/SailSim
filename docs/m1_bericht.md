@@ -59,12 +59,14 @@ Mit eingeschaltetem Munk-Moment (fehlt in der Referenz, in M1 aus) ändern sich 
 | Segel | 1406.9 | 4699.0 | 39909 |
 | Windwiderstand Rumpf | -165.1 | 59.9 | 509 |
 | Reibung Rumpf | -472.0 | -0.0 | 0 |
-| Reibung Anhänge | -150.0 | 0.0 | 0 |
-| Restwiderstand | -450.8 | -0.0 | 0 |
+| Reibung Anhänge | -150.0 | -0.0 | 0 |
+| Restwiderstand | -450.8 | 0.0 | 0 |
 | Induzierter Widerstand | -169.0 | 0.0 | 0 |
 | Seitenkraft | -0.0 | -4758.9 | 5081 |
 | Querwiderstand (nur >15° Abdrift) | 0.0 | 0.0 | 0 |
-| Hydrostatik (GZ) | 0.0 | 0.0 | -49676 |
+| Hydrostatik | 0.0 | 0.0 | -49676 |
+| Gewicht | 0.0 | 0.0 | -0 |
+| Wellendämpfung | 0.0 | 0.0 | -0 |
 | Stabilitätsverlust Fahrt | 0.0 | 0.0 | 8003 |
 | Crew | 0.0 | 0.0 | -3826 |
 | Munk-Moment (abgeschaltet) | 0.0 | 0.0 | 268 |
@@ -77,12 +79,14 @@ Mit eingeschaltetem Munk-Moment (fehlt in der Referenz, in M1 aus) ändern sich 
 | Segel | 4840.7 | 4597.2 | 40994 |
 | Windwiderstand Rumpf | -245.0 | 353.0 | 3148 |
 | Reibung Rumpf | -857.6 | 0.0 | 0 |
-| Reibung Anhänge | -262.2 | 0.0 | 0 |
-| Restwiderstand | -3367.6 | 0.0 | 0 |
+| Reibung Anhänge | -262.2 | -0.0 | 0 |
+| Restwiderstand | -3367.6 | -0.0 | 0 |
 | Induzierter Widerstand | -108.2 | 0.0 | 0 |
-| Seitenkraft | -0.0 | -4950.2 | 5653 |
+| Seitenkraft | 0.0 | -4950.2 | 5653 |
 | Querwiderstand (nur >15° Abdrift) | 0.0 | 0.0 | 0 |
-| Hydrostatik (GZ) | 0.0 | 0.0 | -61214 |
+| Hydrostatik | 0.0 | 0.0 | -61214 |
+| Gewicht | 0.0 | 0.0 | -0 |
+| Wellendämpfung | 0.0 | 0.0 | -0 |
 | Stabilitätsverlust Fahrt | 0.0 | 0.0 | 14996 |
 | Crew | 0.0 | 0.0 | -3577 |
 | Munk-Moment (abgeschaltet) | 0.0 | 0.0 | 198 |

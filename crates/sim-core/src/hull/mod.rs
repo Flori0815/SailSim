@@ -1,6 +1,10 @@
 //! Rumpf und Anhänge der Stufe A: dieselben Formeln wie Python-VPP
 //! (HydroMod.py, YachtMod.py, Commit siehe validation/reference). Alle Zahlen
 //! stammen von dort; die ORC-Abschnitte sind die dort genannten.
+pub mod floating;
+pub mod form;
+pub mod mesh;
+
 use crate::boat::Boat;
 use crate::foil::{Foil, FoilKind};
 use crate::interp::Linear;

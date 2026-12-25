@@ -32,6 +32,11 @@ pub fn yacht() -> Yacht {
     Yacht::new(boat(), tables())
 }
 
+/// Stufe M2: Rumpfnetz statt GZ-Kurve
+pub fn yacht_mesh() -> Yacht {
+    Yacht::with_mesh(boat(), tables()).unwrap()
+}
+
 /// Zeilen einer Referenz-CSV (Kommentar und Kopfzeile übersprungen).
 pub fn csv(rel: &str) -> Vec<Vec<f64>> {
     read(rel)

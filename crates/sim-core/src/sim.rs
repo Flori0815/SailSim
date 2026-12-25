@@ -5,6 +5,8 @@ use crate::body::*;
 use crate::control::ideal_helm_yaw_rate;
 use crate::env::{WaterSurface, WindField, Z_REF};
 use crate::foil::Foil;
+use crate::hull::floating::Floating;
+use crate::hull::form::{HullForm, Resolution};
 use crate::hull::{Hydro, HydroForces};
 use crate::math::*;
 use crate::tables::OrcTables;
@@ -47,12 +49,14 @@ pub enum Component {
     SideForce,
     CrossFlow,
     Hydrostatics,
+    Weight,
+    Radiation,
     SpeedStability,
     Crew,
     Munk,
 }
 
-pub const N_COMP: usize = 12;
+pub const N_COMP: usize = 14;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
@@ -70,6 +74,8 @@ impl Component {
         Self::SideForce,
         Self::CrossFlow,
         Self::Hydrostatics,
+        Self::Weight,
+        Self::Radiation,
         Self::SpeedStability,
         Self::Crew,
         Self::Munk,
@@ -84,7 +90,9 @@ impl Component {
             Self::Induced => "Induzierter Widerstand",
             Self::SideForce => "Seitenkraft",
             Self::CrossFlow => "Querwiderstand (nur >15° Abdrift)",
-            Self::Hydrostatics => "Hydrostatik (GZ)",
+            Self::Hydrostatics => "Hydrostatik",
+            Self::Weight => "Gewicht",
+            Self::Radiation => "Wellendämpfung",
             Self::SpeedStability => "Stabilitätsverlust Fahrt",
             Self::Crew => "Crew",
             Self::Munk => "Munk-Moment",
@@ -98,7 +106,7 @@ impl Component {
 pub struct Enabled([bool; N_COMP]);
 
 impl Default for Enabled {
-    /// M1: alles außer dem Munk-Moment. Die Referenz kennt es nicht.
+    /// Alles außer dem Munk-Moment. Die Referenz kennt es nicht.
     fn default() -> Self {
         let mut e = Self([true; N_COMP]);
         e.set(Component::Munk, false);
@@ -121,6 +129,10 @@ pub struct Yacht {
     pub boat: Boat,
     pub hydro: Hydro,
     pub aero: Aero,
+    /// Rumpfnetz mit Gewicht; `None` = GZ-Kurve (Stufe A, M1)
+    pub floating: Option<Floating>,
+    /// Dämpfung Tauchen N·s/m und Stampfen N·m·s
+    pub damping: [f64; 2],
     pub added_mass: Mat6,
     /// M + A
     pub total_mass: Mat6,
@@ -136,7 +148,26 @@ impl Yacht {
         let rigid = rigid_mass(m, cog, [m * d.kxx * d.kxx, m * d.kyy * d.kyy, m * d.kzz * d.kzz]);
         let added_mass = added_mass(&boat, &hydro);
         let total_mass = core::array::from_fn(|i| add6(&rigid[i], &added_mass[i]));
-        Self { boat, hydro, aero, added_mass, total_mass }
+        Self { boat, hydro, aero, floating: None, damping: [0.0; 2], added_mass, total_mass }
+    }
+
+    /// Stufe M2: Druckintegration über das Rumpfnetz statt GZ-Kurve. Der
+    /// Schwerpunkt folgt aus GM und trimmfreier Schwimmlage.
+    pub fn with_mesh(mut boat: Boat, tables: OrcTables) -> Result<Self, String> {
+        let mesh = HullForm::fit(&boat.hull, Resolution::default())?.with_appendages(&boat);
+        let mut f = Floating { mesh, mass: boat.hull.mass, cog: Vec3::ZERO };
+        f.place_cog(boat.hull.gm)?;
+        boat.dynamics.cog = [f.cog.x, f.cog.y, f.cog.z];
+        let mut y = Self::new(boat, tables);
+        // Dämpfungsgrad auf Steifigkeit und Masse inklusive Zusatzmasse bezogen
+        let (kh, kp) = f.stiffness().ok_or("Boot schwimmt nicht")?;
+        let d = &y.boat.dynamics;
+        y.damping = [
+            2.0 * d.heave_damping * (kh * y.total_mass[2][2]).sqrt(),
+            2.0 * d.pitch_damping * (kp * y.total_mass[4][4]).sqrt(),
+        ];
+        y.floating = Some(f);
+        Ok(y)
     }
 }
 
@@ -213,8 +244,8 @@ pub struct Output {
     pub hydro: HydroForces,
     /// Lasten je Komponente im Körpersystem um O
     pub loads: [Vec6; N_COMP],
-    /// Dieselben in Bahnkoordinaten: längs, nach Lee, unten; Rollmoment nach Lee
-    /// an Index 3 (positiv krängend), Rest 0
+    /// Dieselben in Bahnkoordinaten: längs, nach Lee, unten; dann Rollmoment
+    /// (positiv krängend) und Stampfmoment (positiv Bug hoch) im Körpersystem
     pub track_loads: [Vec6; N_COMP],
     /// Zwangsreaktionen: Vertikalkraft, Stampf- und Giermoment
     pub reactions: [f64; 3],
@@ -242,8 +273,10 @@ pub struct Sim {
 }
 
 impl Sim {
-    /// M1: Tauchen, Stampfen und Gieren sind gesperrt.
+    /// Mit GZ-Kurve (M1) sind Tauchen, Stampfen und Gieren gesperrt, mit
+    /// Rumpfnetz (M2) nur noch das Gieren.
     pub fn new(yacht: Yacht, state: State, dt: f64) -> Self {
+        let curve = yacht.floating.is_none();
         Self {
             yacht,
             state,
@@ -251,7 +284,7 @@ impl Sim {
             dt,
             controls: Controls::default(),
             enabled: Enabled::default(),
-            locks: Locks { heave: true, pitch: true, yaw: true },
+            locks: Locks { heave: curve, pitch: curve, yaw: true },
         }
     }
 
@@ -365,29 +398,53 @@ impl Sim {
         };
         let across_lee = across * lee;
         let (sail, track, hull) = ((sail_fwd, sail_lee), (along, across_lee), (fwd, stb * lee));
-        let table = [
-            (sail, aero.sail_drive, aero.sail_heel * ch, aero.sail_heel * aero.z_ce),
-            (sail, aero.windage_drive, aero.windage_heel * ch, aero.windage_heel * aero.z_ce),
-            (track, -hydro.hull_friction, 0.0, 0.0),
-            (track, -hydro.appendage_friction, 0.0, 0.0),
-            (track, -hydro.residuary, 0.0, 0.0),
-            (track, -hydro.induced, 0.0, 0.0),
-            (track, 0.0, -hydro.side * ch, -hydro.rm_side),
-            (hull, 0.0, -crossflow * ch, crossflow * depth),
-            (track, 0.0, 0.0, -hydro.rm_gz),
-            (track, 0.0, 0.0, -hydro.rm_speed),
-            (track, 0.0, 0.0, -hydro.rm_crew),
-            (track, 0.0, 0.0, lee * munk.x),
-        ];
+        // Krängungskraft und Seitenkraft stehen senkrecht zur gekrängten
+        // Mittschiffsebene, haben also auch einen senkrechten Anteil (nach unten
+        // positiv). Letzte Spalte: Höhe des Angriffspunkts für das Stampfmoment;
+        // die Widerstände greifen vereinfacht in O an.
+        let sh = sin(heel);
+        let gz = if y.floating.is_some() { 0.0 } else { -hydro.rm_gz };
+        type Row = ((Vec3, Vec3), f64, f64, f64, f64);
+        let row = |axes, ahead, normal, mx, z| -> Row { (axes, ahead, normal, mx, z) };
+        let zce = aero.z_ce;
         let mut loads = [[0.0; 6]; N_COMP];
+        for (c, ((ahead, to_lee), fx, normal, mx, z)) in [
+            (Component::Sails, row(sail, aero.sail_drive, aero.sail_heel, aero.sail_heel * zce, zce)),
+            (
+                Component::Windage,
+                row(sail, aero.windage_drive, aero.windage_heel, aero.windage_heel * zce, plan.z_hull),
+            ),
+            (Component::HullFriction, row(track, -hydro.hull_friction, 0.0, 0.0, 0.0)),
+            (Component::AppendageFriction, row(track, -hydro.appendage_friction, 0.0, 0.0, 0.0)),
+            (Component::Residuary, row(track, -hydro.residuary, 0.0, 0.0, 0.0)),
+            (Component::Induced, row(track, -hydro.induced, 0.0, 0.0, 0.0)),
+            (Component::SideForce, row(track, 0.0, -hydro.side, -hydro.rm_side, 0.0)),
+            (Component::CrossFlow, row(hull, 0.0, -crossflow, crossflow * depth, 0.0)),
+            (Component::Hydrostatics, row(track, 0.0, 0.0, gz, 0.0)),
+            (Component::SpeedStability, row(track, 0.0, 0.0, -hydro.rm_speed, 0.0)),
+            (Component::Crew, row(track, 0.0, 0.0, -hydro.rm_crew, 0.0)),
+        ] {
+            let force = s.q.unrotate(ahead * fx + to_lee * (normal * ch) + Vec3::Z * (normal * sh));
+            loads[c as usize] = join(force, Vec3::new(lee * mx, -z * force.x, 0.0));
+        }
+        loads[Component::Munk as usize] = join(Vec3::ZERO, munk);
+        if let Some(f) = &y.floating {
+            loads[Component::Hydrostatics as usize] = f.mesh.pressure(s.pos, s.q, water, t).load;
+            let weight = s.q.unrotate(Vec3::Z * (f.mass * G));
+            loads[Component::Weight as usize] = join(weight, f.cog.cross(weight));
+            let pitch_rate = s.q.rotate(w_body).dot(stb);
+            loads[Component::Radiation as usize] = join(
+                s.q.unrotate(Vec3::Z * (-y.damping[0] * (v_world - water.velocity(s.pos, t)).z)),
+                s.q.unrotate(stb * (-y.damping[1] * pitch_rate)),
+            );
+        }
         let mut track_loads = [[0.0; 6]; N_COMP];
         let mut sum = [0.0; 6];
-        for (c, ((ahead, to_lee), fx, fy, mx)) in Component::ALL.into_iter().zip(table) {
+        for c in Component::ALL {
             let i = c as usize;
-            let force = ahead * fx + to_lee * fy;
-            track_loads[i] = [force.dot(along), force.dot(across_lee), 0.0, mx, 0.0, 0.0];
-            let moment = if c == Component::Munk { munk } else { Vec3::X * (lee * mx) };
-            loads[i] = join(s.q.unrotate(force), moment);
+            let (force, moment) = split(&loads[i]);
+            let w = s.q.rotate(force);
+            track_loads[i] = [w.dot(along), w.dot(across_lee), w.z, lee * moment.x, moment.y, 0.0];
             if self.enabled.get(c) {
                 sum = add6(&sum, &loads[i]);
             }

@@ -15,8 +15,13 @@ section_area_max = 1.051 # m²
 mass = 6500.0          # kg
 loa = 12.5             # m
 boa = 4.2              # m
+topside_exp = 1.0      # Spant über Wasser, UNBEKANNT; 1 = gerade (Grundannahme M2)
+transom_beam = 0.0     # m, Decksbreite am Spiegel, UNBEKANNT; 0 = spitzes Heck (Grundannahme M2)
 freeboard_fwd = 1.5    # m
 freeboard_aft = 1.5    # m
+lcb = 0.0              # m vor O, UNBEKANNT, Annahme Mitte; GZ hängt davon kaum ab
+# Nicht angegeben. Aus dem ersten Kurvenpunkt: GZ(10°)/sin 10° = 0,400/0,17365
+gm = 2.303             # m
 # Quelle: righting_moment.json, gleiches Repo
 gz_heel_deg = [0.0, 10.0, 20.0, 30.0, 40.0]
 gz_m = [0.0, 0.400, 0.730, 0.960, 1.100]
@@ -53,5 +58,7 @@ cog = [0.0, 0.0, 0.0]  # m, Lage zu O. Annahme: in der Wasserlinie
 kxx = 1.575            # m, 0,375·BOA (Faustwert 0,35–0,40·B, Plan 7.3)
 kyy = 3.125            # m, 0,25·LOA  (Faustwert, Plan 7.3)
 kzz = 3.125            # m, wie kyy angesetzt
-keel_x = 0.0           # m, unbekannt; in M1 ohne Wirkung, Gieren gesperrt
-rudder_x = -5.0        # m, unbekannt; in M1 ohne Wirkung, Gieren gesperrt
+heave_damping = 0.3    # Dämpfungsgrad, Setzung; nur transient wirksam
+pitch_damping = 0.3    # Dämpfungsgrad, Setzung; nur transient wirksam
+keel_x = 0.0           # m, unbekannt; ohne Wirkung, solange Gieren gesperrt ist
+rudder_x = -5.0        # m, unbekannt; ohne Wirkung, solange Gieren gesperrt ist

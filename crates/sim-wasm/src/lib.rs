@@ -13,6 +13,8 @@ pub struct WasmSim {
 
 #[wasm_bindgen]
 impl WasmSim {
+    /// `hull_mesh`: Druckintegration über das Rumpfnetz (M2), sonst GZ-Kurve (M1)
+    #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(constructor)]
     pub fn new(
         boat: &str,
@@ -22,9 +24,11 @@ impl WasmSim {
         kheff: &str,
         rrk: &str,
         residuary: &str,
+        hull_mesh: bool,
     ) -> Result<WasmSim, String> {
         let tables = OrcTables::parse(main, jib, fcdmult, kheff, rrk, residuary)?;
-        let yacht = Yacht::new(Boat::from_toml(boat)?, tables);
+        let boat = Boat::from_toml(boat)?;
+        let yacht = if hull_mesh { Yacht::with_mesh(boat, tables)? } else { Yacht::new(boat, tables) };
         Ok(Self { sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT), wind: LogWind::from_twa(0.0, 0.0) })
     }
 
