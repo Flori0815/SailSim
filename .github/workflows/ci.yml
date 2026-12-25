@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fetch_orc.sh
+      - run: cargo test --workspace
+      - name: Bericht ist aktuell
+        run: |
+          cargo run --release -p sim-cli -- report docs/m1_bericht.md
+          git diff --exit-code docs/m1_bericht.md
+
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: scripts/fetch_orc.sh
+      - run: pip install -r validation/requirements.txt
+      - run: python validation/generate_reference.py --check
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/fetch_orc.sh
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: scripts/build_wasm.sh
+      - run: cargo build --release -p sim-cli
+      - run: node tools/wasm_compare.mjs

@@ -1,0 +1,405 @@
+//! Zeitschritt und Kraftbilanz je Komponente.
+use crate::aero::orc::{Aero, AeroForces};
+use crate::boat::Boat;
+use crate::body::*;
+use crate::control::ideal_helm_yaw_rate;
+use crate::env::{WaterSurface, WindField, Z_REF};
+use crate::foil::Foil;
+use crate::hull::{Hydro, HydroForces};
+use crate::math::*;
+use crate::tables::OrcTables;
+use crate::units::*;
+use core::f64::consts::PI;
+use libm::{atan2, cos, sin};
+
+/// Plan Abschnitt 2: RK4, 5 ms.
+pub const DEFAULT_DT: f64 = 0.005;
+
+/// Gültigkeitsgrenze der linearen Seitenkraft. Die Referenz kennt keine Ablösung
+/// und lässt höchstens 6° Abdrift zu (VPPMod._solve_point). Unterhalb von
+/// `STALL_START` rechnet die Simulation exakt wie sie; bis `STALL_END` wird auf
+/// reinen Querwiderstand überblendet, damit das Anfahren aus dem Stand sinnvoll
+/// bleibt. Beide Winkel sind Setzungen und wirken nur transient; M3 ersetzt das
+/// durch Streifen mit echter Ablösung.
+const STALL_START: f64 = 15.0 * DEG;
+const STALL_END: f64 = 30.0 * DEG;
+/// Querwiderstand: voller Staudruck auf Lateralfläche, also Beiwert 1. Setzung,
+/// kein Messwert, wirkt nur jenseits von `STALL_START`.
+const CROSSFLOW_CD: f64 = 1.0;
+/// Ab dieser Fahrt gilt die Bahnrichtung voll als Bezug, darunter zunehmend der
+/// Kiel (im Stand ist die Bahn unbestimmt). Setzung, unter allen Polarpunkten.
+const TRACK_SPEED: f64 = 1.0;
+
+fn smoothstep(x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Component {
+    Sails,
+    Windage,
+    HullFriction,
+    AppendageFriction,
+    Residuary,
+    Induced,
+    SideForce,
+    CrossFlow,
+    Hydrostatics,
+    SpeedStability,
+    Crew,
+    Munk,
+}
+
+pub const N_COMP: usize = 12;
+
+/// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
+/// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
+pub const SNAPSHOT_FIELDS: [&str; 19] =
+    ["t", "x", "y", "z", "qw", "qx", "qy", "qz", "u", "v", "w", "p", "q", "r", "speed", "heel", "leeway", "awa", "aws"];
+
+impl Component {
+    pub const ALL: [Self; N_COMP] = [
+        Self::Sails,
+        Self::Windage,
+        Self::HullFriction,
+        Self::AppendageFriction,
+        Self::Residuary,
+        Self::Induced,
+        Self::SideForce,
+        Self::CrossFlow,
+        Self::Hydrostatics,
+        Self::SpeedStability,
+        Self::Crew,
+        Self::Munk,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sails => "Segel",
+            Self::Windage => "Windwiderstand Rumpf",
+            Self::HullFriction => "Reibung Rumpf",
+            Self::AppendageFriction => "Reibung Anhänge",
+            Self::Residuary => "Restwiderstand",
+            Self::Induced => "Induzierter Widerstand",
+            Self::SideForce => "Seitenkraft",
+            Self::CrossFlow => "Querwiderstand (nur >15° Abdrift)",
+            Self::Hydrostatics => "Hydrostatik (GZ)",
+            Self::SpeedStability => "Stabilitätsverlust Fahrt",
+            Self::Crew => "Crew",
+            Self::Munk => "Munk-Moment",
+        }
+    }
+}
+
+/// Schalter je Komponente. Abgeschaltete werden weiter berechnet und geloggt,
+/// aber nicht summiert.
+#[derive(Clone, Copy, Debug)]
+pub struct Enabled([bool; N_COMP]);
+
+impl Default for Enabled {
+    /// M1: alles außer dem Munk-Moment. Die Referenz kennt es nicht.
+    fn default() -> Self {
+        let mut e = Self([true; N_COMP]);
+        e.set(Component::Munk, false);
+        e
+    }
+}
+
+impl Enabled {
+    pub fn get(&self, c: Component) -> bool {
+        self.0[c as usize]
+    }
+    pub fn set(&mut self, c: Component, on: bool) {
+        self.0[c as usize] = on;
+    }
+}
+
+/// Boot mit allem, was sich während der Simulation nicht ändert.
+#[derive(Clone, Debug)]
+pub struct Yacht {
+    pub boat: Boat,
+    pub hydro: Hydro,
+    pub aero: Aero,
+    pub added_mass: Mat6,
+    /// M + A
+    pub total_mass: Mat6,
+}
+
+impl Yacht {
+    pub fn new(boat: Boat, tables: OrcTables) -> Self {
+        let hydro = Hydro::new(&boat, &tables);
+        let aero = Aero::new(&boat, &tables);
+        let d = &boat.dynamics;
+        let m = boat.hull.mass;
+        let cog = Vec3::new(d.cog[0], d.cog[1], d.cog[2]);
+        let rigid = rigid_mass(m, cog, [m * d.kxx * d.kxx, m * d.kyy * d.kyy, m * d.kzz * d.kzz]);
+        let added_mass = added_mass(&boat, &hydro);
+        let total_mass = core::array::from_fn(|i| add6(&rigid[i], &added_mass[i]));
+        Self { boat, hydro, aero, added_mass, total_mass }
+    }
+}
+
+/// Zusatzmassen aus Potentialströmung, ohne freie Oberfläche (Doppelkörper).
+/// Wirken nur auf das Einschwingen, nicht auf das Gleichgewicht.
+///
+/// Rumpf: halbe Ellipsen, je Länge ½ρπT² quer und ½ρπ(B/2)² senkrecht; Kiel und
+/// Ruder: ebene Platte ρπ(c/2)² je Spannweite; längs: Rotationsellipsoid.
+/// Newman, Marine Hydrodynamics (1977), Tab. 4.3; Lamb §114.
+/// Annahme: Breite und Tiefgang parabolisch über die Länge.
+fn added_mass(b: &Boat, hydro: &Hydro) -> Mat6 {
+    let h = &b.hull;
+    let mut a = [[0.0; 6]; 6];
+    let r = (0.5 * h.bwl * h.tc).sqrt();
+    add_mass_element(&mut a, spheroid_k1(0.5 * h.lwl, r) * RHO_WATER * h.volume, Vec3::ZERO, Vec3::X);
+    const N: usize = 20;
+    let dx = h.lwl / N as f64;
+    for i in 0..N {
+        let xi = (2 * i + 1) as f64 / N as f64 - 1.0;
+        let (shape, x) = (1.0 - xi * xi, 0.5 * h.lwl * xi);
+        let (t, hb) = (h.tc * shape, 0.5 * h.bwl * shape);
+        add_mass_element(&mut a, 0.5 * RHO_WATER * PI * t * t * dx, Vec3::new(x, 0.0, 0.5 * t), Vec3::Y);
+        add_mass_element(&mut a, 0.5 * RHO_WATER * PI * hb * hb * dx, Vec3::new(x, 0.0, 0.0), Vec3::Z);
+    }
+    for (foil, span, x) in
+        [(&hydro.keel, b.keel.span, b.dynamics.keel_x), (&hydro.rudder, b.rudder.span, b.dynamics.rudder_x)]
+    {
+        add_foil_mass(&mut a, foil, span, x, h.tc);
+    }
+    a
+}
+
+fn add_foil_mass(a: &mut Mat6, foil: &Foil, span: f64, x: f64, root: f64) {
+    let n = foil.chords.len() as f64;
+    for (i, c) in foil.chords.iter().enumerate() {
+        let z = root + span * (i as f64 + 0.5) / n;
+        add_mass_element(a, RHO_WATER * PI * 0.25 * c * c * span / n, Vec3::new(x, 0.0, z), Vec3::Y);
+    }
+}
+
+pub type SimState = State;
+
+impl State {
+    pub fn at_rest() -> Self {
+        Self::default()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Controls {
+    /// Abflachung der Segel, 0,53…1
+    pub flat: f64,
+    /// Reffgrad: 2 = voll, 1 = kleinste Fock, darunter gerefftes Groß
+    pub red: f64,
+    /// Sollkurs der Bahn durchs Wasser, rad
+    pub course: f64,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Self { flat: 1.0, red: 2.0, course: 0.0 }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Output {
+    /// Fahrt durchs Wasser, m/s
+    pub speed: f64,
+    /// Krängung, positiv nach Lee
+    pub heel: f64,
+    /// Abdrift, positiv nach Lee
+    pub leeway: f64,
+    pub aero: AeroForces,
+    pub hydro: HydroForces,
+    /// Lasten je Komponente im Körpersystem um O
+    pub loads: [Vec6; N_COMP],
+    /// Dieselben in Bahnkoordinaten: längs, nach Lee, unten; Rollmoment nach Lee
+    /// an Index 3 (positiv krängend), Rest 0
+    pub track_loads: [Vec6; N_COMP],
+    /// Zwangsreaktionen: Vertikalkraft, Stampf- und Giermoment
+    pub reactions: [f64; 3],
+    pub accel: Vec6,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Settled {
+    pub speed: f64,
+    pub heel: f64,
+    pub leeway: f64,
+    /// Simulationszeit bis zum Gleichgewicht, s
+    pub time: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Sim {
+    pub yacht: Yacht,
+    pub state: State,
+    pub time: f64,
+    pub dt: f64,
+    pub controls: Controls,
+    pub enabled: Enabled,
+    pub locks: Locks,
+}
+
+impl Sim {
+    /// M1: Tauchen, Stampfen und Gieren sind gesperrt.
+    pub fn new(yacht: Yacht, state: State, dt: f64) -> Self {
+        Self {
+            yacht,
+            state,
+            time: 0.0,
+            dt,
+            controls: Controls::default(),
+            enabled: Enabled::default(),
+            locks: Locks { heave: true, pitch: true, yaw: true },
+        }
+    }
+
+    pub fn step(&mut self, water: &impl WaterSurface, wind: &impl WindField) {
+        let mut stage = 0;
+        let next = rk4(&self.state, self.dt, |s| {
+            let t = self.time + [0.0, 0.5, 0.5, 1.0][stage] * self.dt;
+            stage += 1;
+            s.derivative(self.evaluate(s, t, water, wind).accel)
+        });
+        self.state = next;
+        self.time += self.dt;
+    }
+
+    pub fn output(&self, water: &impl WaterSurface, wind: &impl WindField) -> Output {
+        self.evaluate(&self.state, self.time, water, wind)
+    }
+
+    /// Rechnet, bis alle Beschleunigungen und Rollgeschwindigkeit verschwinden.
+    pub fn settle(&mut self, water: &impl WaterSurface, wind: &impl WindField, max_time: f64) -> Option<Settled> {
+        let start = self.time;
+        let mut quiet = 0;
+        while self.time - start < max_time {
+            for _ in 0..(1.0 / self.dt).round() as usize {
+                self.step(water, wind);
+            }
+            let o = self.output(water, wind);
+            let moving = o.accel.iter().chain(&self.state.nu[3..]).any(|a| a.abs() > 1e-6);
+            // Eine Rollumkehr allein reicht nicht: 5 s Ruhe verlangen
+            quiet = if moving { 0 } else { quiet + 1 };
+            if quiet >= 5 {
+                return Some(Settled { speed: o.speed, heel: o.heel, leeway: o.leeway, time: self.time - start });
+            }
+        }
+        None
+    }
+
+    /// Momentaufnahme als flache Zahlenreihe, siehe `SNAPSHOT_FIELDS`. Dient der
+    /// Oberfläche und dem Vergleich nativ gegen WASM.
+    pub fn snapshot(&self, water: &impl WaterSurface, wind: &impl WindField) -> Vec<f64> {
+        let (s, o) = (&self.state, self.output(water, wind));
+        let mut v = vec![self.time, s.pos.x, s.pos.y, s.pos.z, s.q.w, s.q.v.x, s.q.v.y, s.q.v.z];
+        v.extend(s.nu);
+        v.extend([o.speed, o.heel, o.leeway, o.aero.awa, o.aero.aws]);
+        for l in &o.track_loads {
+            v.extend([l[0], l[1], l[3]]);
+        }
+        v
+    }
+
+    fn evaluate(&self, s: &State, t: f64, water: &impl WaterSurface, wind: &impl WindField) -> Output {
+        let y = &self.yacht;
+        let (v_body, w_body) = split(&s.nu);
+        let (roll, _, yaw) = s.q.to_euler();
+        let v_world = s.q.rotate(v_body);
+        let level = |a: Vec3| Vec3::new(a.x, a.y, 0.0);
+
+        // Horizontale Achsen: längs und quer zum Boot
+        let fwd = Vec3::new(cos(yaw), sin(yaw), 0.0);
+        let stb = Vec3::new(-sin(yaw), cos(yaw), 0.0);
+
+        // Fahrt durchs Wasser an O
+        let v_rel = level(v_world - water.velocity(s.pos, t));
+        let speed = v_rel.norm();
+        // Im Stand ist die Bahnrichtung unbestimmt: dann zählt der Kiel
+        let along = if speed > 1e-9 { v_rel * (1.0 / speed) } else { fwd };
+        let across = Vec3::new(-along.y, along.x, 0.0);
+        let drift = atan2(along.dot(stb), along.dot(fwd));
+
+        // Lee: Bootsseite, auf die der wahre Wind weht. +1 = Steuerbord
+        let wind_ref = wind.velocity(s.pos + Vec3::new(0.0, 0.0, -Z_REF), t);
+        let lee = if wind_ref.dot(stb) >= 0.0 { 1.0 } else { -1.0 };
+        let heel = lee * roll;
+        let leeway = lee * drift;
+        let roll_rate = lee * w_body.x;
+
+        // --- Luft. Die Referenz rechnet Windwinkel und Segelkräfte gegen die Bahn,
+        // nicht gegen den Kiel. Außerhalb ihres Bereichs zählt der Kiel.
+        let attached = |angle: f64| 1.0 - smoothstep((angle.abs() - STALL_START) / (STALL_END - STALL_START));
+        let ref_drift = drift * attached(drift) * smoothstep(speed / TRACK_SPEED);
+        let sail_fwd = fwd * cos(ref_drift) + stb * sin(ref_drift);
+        let sail_lee = (stb * cos(ref_drift) - fwd * sin(ref_drift)) * lee;
+        // Wind relativ zum Boot, quer in der Mastebene. Rollen bewegt das Segel
+        // nach Lee und nimmt Wind weg (Rolldämpfung).
+        let plan = y.aero.plan(self.controls.red);
+        let apparent = |z: f64| {
+            let vt = wind.velocity(s.pos + Vec3::new(0.0, 0.0, -z), t);
+            let rel = level(v_world - vt); // "woher"; über Grund, nicht durchs Wasser
+            (rel.dot(sail_fwd), -rel.dot(sail_lee) * cos(roll) - roll_rate * z)
+        };
+        let aero = y.aero.forces(&plan, apparent(plan.z_sails), apparent(plan.z_hull), self.controls.flat);
+
+        // --- Wasser: Anströmung in Tiefe der Seitenkraft mit lokaler
+        // Orbitalgeschwindigkeit; beim Krängen nach Lee schwingt der Kiel nach Luv.
+        let depth = y.hydro.side_depth;
+        let deep = s.pos + s.q.rotate(Vec3::Z * depth);
+        let v_deep = v_world - water.velocity(deep, t);
+        let v_lee = lee * v_deep.dot(stb) - roll_rate * depth;
+        let foil_angle = atan2(v_lee, v_deep.dot(fwd));
+        let hold = attached(foil_angle);
+        let limit = |a: f64| a.clamp(-STALL_END, STALL_END) * hold;
+        let tws = level(wind_ref).norm();
+        let hydro = y.hydro.forces(speed, heel, limit(leeway), limit(foil_angle), Some(tws));
+        let crossflow = (1.0 - hold) * 0.5 * RHO_WATER * CROSSFLOW_CD * y.hydro.lateral_area() * v_lee * v_lee.abs();
+
+        // --- Lasten: (längs, nach Lee, krängendes Moment)
+        let ch = cos(heel);
+        let munk = {
+            let (p, _) = split(&mul6(&y.added_mass, &join(v_body, Vec3::ZERO)));
+            -v_body.cross(p)
+        };
+        let across_lee = across * lee;
+        let (sail, track, hull) = ((sail_fwd, sail_lee), (along, across_lee), (fwd, stb * lee));
+        let table = [
+            (sail, aero.sail_drive, aero.sail_heel * ch, aero.sail_heel * aero.z_ce),
+            (sail, aero.windage_drive, aero.windage_heel * ch, aero.windage_heel * aero.z_ce),
+            (track, -hydro.hull_friction, 0.0, 0.0),
+            (track, -hydro.appendage_friction, 0.0, 0.0),
+            (track, -hydro.residuary, 0.0, 0.0),
+            (track, -hydro.induced, 0.0, 0.0),
+            (track, 0.0, -hydro.side * ch, -hydro.rm_side),
+            (hull, 0.0, -crossflow * ch, crossflow * depth),
+            (track, 0.0, 0.0, -hydro.rm_gz),
+            (track, 0.0, 0.0, -hydro.rm_speed),
+            (track, 0.0, 0.0, -hydro.rm_crew),
+            (track, 0.0, 0.0, lee * munk.x),
+        ];
+        let mut loads = [[0.0; 6]; N_COMP];
+        let mut track_loads = [[0.0; 6]; N_COMP];
+        let mut sum = [0.0; 6];
+        for (c, ((ahead, to_lee), fx, fy, mx)) in Component::ALL.into_iter().zip(table) {
+            let i = c as usize;
+            let force = ahead * fx + to_lee * fy;
+            track_loads[i] = [force.dot(along), force.dot(across_lee), 0.0, mx, 0.0, 0.0];
+            let moment = if c == Component::Munk { munk } else { Vec3::X * (lee * mx) };
+            loads[i] = join(s.q.unrotate(force), moment);
+            if self.enabled.get(c) {
+                sum = add6(&sum, &loads[i]);
+            }
+        }
+
+        // Coriolis ohne Munk-Anteil, der steht einzeln in der Bilanz
+        let cor = add6(&kirchhoff(&y.total_mass, &s.nu), &join(Vec3::ZERO, munk));
+        let rhs = add6(&sum, &scale6(&cor, -1.0));
+
+        let yaw_rate = ideal_helm_yaw_rate(yaw + ref_drift, self.controls.course);
+        let (accel, reactions) = constrained_accel(&y.total_mass, &rhs, s, &self.locks, yaw_rate);
+
+        Output { speed, heel, leeway, aero, hydro, loads, track_loads, reactions, accel }
+    }
+}

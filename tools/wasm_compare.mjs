@@ -1,0 +1,38 @@
+// Plan 6.1: nativ gegen WASM, gleiche Zeitreihe innerhalb 1e-9.
+// Vorher: siehe README, Abschnitt WASM. Aufruf aus dem Wurzelverzeichnis.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const { WasmSim } = createRequire(import.meta.url)("./pkg/sim_wasm.js");
+const TOL = 1e-9;
+const SECONDS = 120;
+const read = (p) => readFileSync(p, "utf8");
+const orc = ["main.dat", "jib.dat", "fcdmult.dat", "kheff.dat", "rrk.dat", "ORCi_Drag_Surfaces.csv"];
+
+let worst = 0;
+for (const [tws, twa, flat, red] of [[14, 52, 0.8, 2], [20, -90, 0.87, 0.8]]) {
+  const csv = execFileSync("target/release/sailsim", ["series", tws, twa, flat, red, SECONDS].map(String), {
+    encoding: "utf8", maxBuffer: 1 << 28,
+  });
+  const native = csv.trim().split("\n").slice(1).map((l) => l.split(",").map(Number));
+  const sim = new WasmSim(read("boats/yd41.toml"), ...orc.map((f) => read(`data/orc/${f}`)));
+  sim.set_wind(tws * 0.5144, twa * (Math.PI / 180));
+  sim.set_controls(flat, red, 0);
+  if (native.length !== SECONDS * 10) throw new Error(`nur ${native.length} Zeilen`);
+  let ms = 0;
+  for (const row of native) {
+    const t0 = performance.now();
+    sim.step(20); // 20 · 5 ms = 0,1 s wie in der CLI
+    ms += performance.now() - t0;
+    const snap = sim.snapshot();
+    if (snap.length !== row.length) throw new Error(`${snap.length} statt ${row.length} Werte`);
+    row.forEach((v, i) => {
+      const e = Math.abs(snap[i] - v) / Math.max(1, Math.abs(v));
+      if (!(e <= TOL)) throw new Error(`t=${row[0]} Spalte ${i}: WASM ${snap[i]}, nativ ${v}`);
+      worst = Math.max(worst, e);
+    });
+  }
+  console.log(`TWS ${tws} TWA ${twa}: ${native.length} Zeilen gleich, ${((SECONDS * 1000) / ms).toFixed(0)}-fache Echtzeit in WASM`);
+}
+console.log(`größte Abweichung ${worst}`);

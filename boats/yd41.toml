@@ -1,0 +1,57 @@
+# YD-41, Validierungsboot.
+# Quelle, sofern nicht anders vermerkt: runVPP.py aus Python-VPP,
+# Commit 9b9fe8f3f63d902a1df207691109e42932d0a9bb (MIT).
+# Das sind die Werte des Repos, nicht zwingend die Buchwerte.
+name = "YD-41"
+
+[hull]
+lwl = 11.90            # m
+volume = 6.05          # m³, Rumpf ohne Anhänge
+bwl = 3.18             # m
+tc = 0.40              # m
+wetted_area = 28.20    # m²
+draft_max = 2.30       # m
+section_area_max = 1.051 # m²
+mass = 6500.0          # kg
+loa = 12.5             # m
+boa = 4.2              # m
+freeboard_fwd = 1.5    # m
+freeboard_aft = 1.5    # m
+# Quelle: righting_moment.json, gleiches Repo
+gz_heel_deg = [0.0, 10.0, 20.0, 30.0, 40.0]
+gz_m = [0.0, 0.400, 0.730, 0.960, 1.100]
+
+[keel]
+chord_root = 1.00
+chord_tip = 0.78
+span = 1.90
+thickness_ratio = 0.20 # Vorgabewert Keel(Tc_ratio), YachtMod.py
+
+[rudder]
+chord_root = 0.48
+chord_tip = 0.22
+span = 1.15
+thickness_ratio = 0.10 # Vorgabewert Rudder(Tc_ratio), YachtMod.py
+
+[main]
+p = 16.60
+e = 5.60
+roach = 0.1
+boom_above_deck = 1.0
+
+[jib]
+i = 16.20
+j = 5.10
+lpg = 5.40
+hbi = 1.8
+
+# GESCHÄTZT. Die Referenz ist stationär und kennt keine Trägheit. Diese Werte
+# bestimmen nur das Einschwingen, nicht das Gleichgewicht (Test
+# `equilibrium_is_independent_of_inertia`).
+[dynamics]
+cog = [0.0, 0.0, 0.0]  # m, Lage zu O. Annahme: in der Wasserlinie
+kxx = 1.575            # m, 0,375·BOA (Faustwert 0,35–0,40·B, Plan 7.3)
+kyy = 3.125            # m, 0,25·LOA  (Faustwert, Plan 7.3)
+kzz = 3.125            # m, wie kyy angesetzt
+keel_x = 0.0           # m, unbekannt; in M1 ohne Wirkung, Gieren gesperrt
+rudder_x = -5.0        # m, unbekannt; in M1 ohne Wirkung, Gieren gesperrt

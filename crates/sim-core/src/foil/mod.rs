@@ -1,0 +1,66 @@
+//! Kiel und Ruder als Ganzes, wie in der Referenz (YachtMod.py, `Appendage`).
+//! Traglinie mit Streifen folgt in M3.
+use crate::boat::FoilData;
+use crate::units::DEG;
+use core::f64::consts::PI;
+use libm::cos;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FoilKind {
+    Keel,
+    Rudder,
+}
+
+#[derive(Clone, Debug)]
+pub struct Foil {
+    pub kind: FoilKind,
+    /// Sehnen in der Mitte der fünf Reibungsstreifen (HydroMod._app_cd_area)
+    pub chords: [f64; 5],
+    pub area: f64,
+    pub volume: f64,
+    /// Auftriebsanstieg mal Fläche, 1/rad · m²
+    pub cl_alpha_area: f64,
+    /// effektive Spannweite
+    pub span_eff: f64,
+    /// Formfaktor der Reibung
+    pub form: f64,
+}
+
+impl Foil {
+    pub fn new(kind: FoilKind, d: &FoilData) -> Self {
+        let chord = 0.5 * (d.chord_root + d.chord_tip);
+        let area = chord * d.span;
+        // Seitenverhältnis verdoppelt durch Spiegelung am Rumpf; Traglinie
+        let ar = 2.0 * d.span * d.span / area;
+        // Volumen: YachtMod.Keel / Rudder. Der Ausdruck ist dimensionsmäßig nicht
+        // stimmig (Dicke fehlt), wird aber für den Vergleich so übernommen.
+        let volume = 0.666
+            * chord
+            * d.span
+            * match kind {
+                FoilKind::Keel => 1.2,
+                FoilKind::Rudder => 1.1,
+            };
+        // HydroMod._app_cd_area, ORC 6.4: Dickenverhältnis auf 0,18 begrenzt
+        let tc = d.thickness_ratio.min(0.18);
+        Self {
+            kind,
+            chords: core::array::from_fn(|i| d.chord_root + (d.chord_tip - d.chord_root) * (i as f64 + 0.5) / 5.0),
+            area,
+            volume,
+            cl_alpha_area: 2.0 * PI * ar / (ar + 2.0) * area,
+            span_eff: 1.8 * d.span, // Appendage.teff
+            form: 1.0 + 1.75 * tc + 30.0 * tc * tc * tc * tc,
+        }
+    }
+
+    /// Anteil der Auftriebsfläche bei Krängung: das Ruder trägt aufrecht nichts
+    /// und ab 30° doppelt (YachtMod.Rudder._Ksff, dort: ORC seit 2018).
+    pub fn heel_factor(&self, heel: f64) -> f64 {
+        match self.kind {
+            FoilKind::Keel => 1.0,
+            FoilKind::Rudder if heel <= 30.0 * DEG => 1.0 - cos(heel / (30.0 * DEG) * PI),
+            FoilKind::Rudder => 2.0,
+        }
+    }
+}

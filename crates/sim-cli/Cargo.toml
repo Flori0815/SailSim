@@ -1,0 +1,12 @@
+[package]
+name = "sim-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sailsim"
+path = "src/main.rs"
+
+[dependencies]
+sim-core = { path = "../sim-core" }

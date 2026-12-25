@@ -1,0 +1,8 @@
+/target
+# ORC-Tabellen: Rechte unklar, Repo öffentlich -> nie einchecken (scripts/fetch_orc.sh)
+/data/
+/third_party/
+/tools/pkg/
+node_modules/
+.venv/
+__pycache__/
