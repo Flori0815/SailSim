@@ -1,0 +1,55 @@
+# Veröffentlicht web/ auf GitHub Pages. Einmalig nötig: Settings → Pages →
+# Source „GitHub Actions“. Bis dahin endet der Lauf mit einem Hinweis.
+name: Pages
+on:
+  push:
+    branches: [claude/zen-carson-eezyog]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Pages ist aus: Settings → Pages → Source „GitHub Actions“ wählen, dann neu starten"
+          fi
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: scripts/build_wasm.sh
+      - run: npm ci && npm run build
+        working-directory: web
+      - if: steps.check.outputs.enabled
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.enabled
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
