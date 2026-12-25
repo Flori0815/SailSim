@@ -1,4 +1,4 @@
-# Physik, Stand M4
+# Physik, Stand M7
 
 ## Koordinaten
 
@@ -102,3 +102,22 @@ Der Faktor `k = span_factor` verlängert die wirksame Kielspannweite. In der Pol
 Seitenverhältnis (·k²) und `span_eff` (·k). In den Streifen sinkt der selbst induzierte Abwind des Kiels
 mit 1/k². Die Flügel kosten Reibung auf Ober- und Unterseite (`2·Spannweite·Sehne·cf·Formfaktor`).
 Ihr eigener Auftrieb beim Krängen und Stampfen ist nicht modelliert.
+
+## Seegang (M7)
+
+`waves.rs`: Summe von Airy-Wellen, η = Σ a cos(k·x − ωt + φ), ω² = g k tanh(k h). Wheeler-Streckung: Die Höhe über
+Grund wird auf die Ruhewassertiefe gestaucht. JONSWAP mit γ = 3,3, 32 Wellen gleicher Energie, Richtungen nach cos².
+
+`seakeeping.rs`, Daten aus `tools/seakeeping.py` (Capytaine, linear, aufrecht, ohne Fahrt, tiefes Wasser, nur Rumpf):
+
+- **Froude-Krylov** kommt aus der Druckintegration bis zur Wellenoberfläche, auch auf Kiel- und Rudervolumen.
+- **Strahlung:** Zusatzmasse bei unendlicher Frequenz, dazu das Gedächtnis als Zustandsraum mit vier komplexen
+  Polpaaren für alle sechs Freiheitsgrade (Fehler der Anpassung unter 1 % des Höchstwerts).
+- **Beugung:** Tabelle über Frequenz und Einfallswinkel. Über 4,2 rad/s (Wellen unter 3,5 m) ausgeblendet.
+- **Kiel und Ruder:** Die Streifen fragen die Orbitalgeschwindigkeit ab; dazu Zusatzmasse mal Wasserbeschleunigung.
+- **Fahrtkorrektur:** Geschwindigkeiten im Körpersystem, dazu das Munk-Moment des schwankenden Anstellwinkels.
+  Die Begegnungsfrequenz ergibt sich im Zeitbereich von selbst.
+- **Restwiderstand** mit der über 5 s gefilterten Fahrt (Plan 5.2).
+
+Das Wellenfeld wird je Zeitschritt einmal ausgewertet, in Zeitmitte an der vorausgerechneten Lage. Die Hydrostatik
+folgt der Lage in jeder RK4-Stufe.

@@ -145,6 +145,25 @@ async function obrigado() {
   await t.shot("obrigado");
   await t.click("Wenden");
   await t.until("Wende", async () => Math.abs((await t.gauge("twa")) + 50) < 3 && (await t.gauge("speed")) > 5.5);
+
+  // Seegang: Das Boot bewegt sich, bleibt aber auf Kurs und in Fahrt
+  await t.slide("Höhe", 1.5);
+  assert.match(await t.page.getByRole("slider", { name: "Periode" }).getAttribute("aria-valuetext"), /4,5/);
+  await t.click("3×");
+  await t.page.waitForTimeout(6000);
+  const heel = [];
+  for (let i = 0; i < 25; i++) {
+    heel.push(await t.gauge("heel"));
+    await t.page.waitForTimeout(120);
+  }
+  const swing = Math.max(...heel) - Math.min(...heel);
+  console.log(`Seegang 1,5 m: Krängung schwankt um ${swing.toFixed(1)}°, ${await t.gauge("speed")} kn, ${await t.page.textContent("#rate")}`);
+  assert.ok(swing > 2 && swing < 60);
+  assert.ok((await t.page.textContent("#rows")).includes("Beugung der Wellen"));
+  await t.shot("seegang");
+  await t.click("Rechenleistung messen");
+  await t.page.waitForSelector("#bench[data-factor]", { timeout: 15000 });
+  console.log(`im Seegang: ${await t.page.textContent("#bench")}`);
   const text = await (await t.page.request.get("http://localhost:4179/lizenzen.txt")).text();
   assert.ok(text.includes("Marin Lauber") && text.includes("three.js authors"));
   await t.click("YD-41");

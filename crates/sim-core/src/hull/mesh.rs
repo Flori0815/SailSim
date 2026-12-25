@@ -67,14 +67,40 @@ impl Mesh {
     /// Wellen, also Froude-Krylov inbegriffen. Je Teildreieck wird der Druck
     /// linear angesetzt; in ruhigem Wasser ist das exakt.
     pub fn pressure(&self, pos: Vec3, q: Quat, water: &impl WaterSurface, t: f64) -> PressureLoad {
+        self.integrate(pos, q, |_, w| {
+            let (depth, dynamic) = water.depth_and_pressure(w, t);
+            (depth - w.z, dynamic)
+        })
+    }
+
+    /// Wellenhöhe und dynamischer Druck je Ecke, um sie über einen Zeitschritt zu halten
+    pub fn wave_field(&self, pos: Vec3, q: Quat, water: &impl WaterSurface, t: f64) -> Vec<(f64, f64)> {
+        let at = |r: &Vec3| {
+            let w = pos + q.rotate(*r);
+            let (depth, dynamic) = water.depth_and_pressure(w, t);
+            // Knapp über Wasser: Druck der Oberfläche, falls die Ecke gleich eintaucht
+            let eta = depth - w.z;
+            (eta, if depth > 0.0 { dynamic } else { RHO_WATER * G * eta })
+        };
+        self.verts.iter().map(at).collect()
+    }
+
+    /// Wie `pressure` mit gehaltenem Wellenfeld; die Hydrostatik folgt der Lage
+    pub fn pressure_in(&self, pos: Vec3, q: Quat, field: &[(f64, f64)]) -> PressureLoad {
+        self.integrate(pos, q, |i, _| field[i])
+    }
+
+    fn integrate(&self, pos: Vec3, q: Quat, wave: impl Fn(usize, Vec3) -> (f64, f64)) -> PressureLoad {
         // (Ort im Körper, Tiefe unter der Oberfläche, Druck)
         let nodes: Vec<(Vec3, f64, f64)> = self
             .verts
             .iter()
-            .map(|&r| {
+            .enumerate()
+            .map(|(i, &r)| {
                 let w = pos + q.rotate(r);
-                let depth = w.z + water.elevation(w.x, w.y, t);
-                let p = if depth > 0.0 { RHO_WATER * G * w.z + water.dynamic_pressure(w, t) } else { 0.0 };
+                let (eta, dynamic) = wave(i, w);
+                let depth = w.z + eta;
+                let p = if depth > 0.0 { RHO_WATER * G * w.z + dynamic } else { 0.0 };
                 (r, depth, p)
             })
             .collect();

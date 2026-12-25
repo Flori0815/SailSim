@@ -1,5 +1,5 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
-import { BOATS, DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
+import { BOATS, DEEP, DEG, KNOT, steepest, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
 import { Scene } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
@@ -21,6 +21,10 @@ const controls: Controls = {
   red: 2,
   tws: 10,
   twd: 0,
+  hs: 0,
+  tp: 4,
+  sea: 0,
+  depth: DEEP,
 };
 
 const asked = new URLSearchParams(location.search).get("boot");
@@ -97,6 +101,32 @@ const deg = (v: number) => `${num(v)}°`;
 
 const tws = slider("Stärke", [2, 25, 0.5], (v) => `${num(v, 1)} kn`, (v) => ((controls.tws = v), push()));
 const twd = slider("Richtung, aus", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.twd = v), push()));
+
+const height = slider(
+  "Höhe",
+  [0, 3, 0.1],
+  (v) => (v ? `${num(v, 1)} m` : "glatt"),
+  (v) => {
+    controls.hs = v;
+    // Steilere Wellen brächen: die Periode wächst mit
+    controls.tp = Math.max(controls.tp, Math.ceil(2 * steepest(v)) / 2);
+    showSea();
+  },
+);
+const period = slider("Periode", [2, 9, 0.5], (v) => `${num(v, 1)} s`, (v) => {
+  controls.tp = v;
+  controls.hs = Math.min(controls.hs, Math.floor(10 * (v / steepest(1)) ** 2) / 10);
+  showSea();
+});
+const seaFrom = slider("Wellen aus", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.sea = v), push()));
+const depth = slider("Wassertiefe", [4, DEEP, 1], (v) => (v < DEEP ? `${num(v)} m` : "tief"), (v) => ((controls.depth = v), push()));
+function showSea() {
+  height.show(controls.hs);
+  period.show(controls.tp);
+  seaFrom.show(controls.sea);
+  depth.show(controls.depth);
+  push();
+}
 
 const course = slider("Sollkurs", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.course = v), push()));
 const rudder = slider(
@@ -214,6 +244,17 @@ $("controls").append(
   group("Boot", boatRow, boatHint),
   group("Steuern", helmRow, course.root, courseSteps, rudder.root, midships, el("div", { className: "row" }, turn)),
   Object.assign(group("Wahrer Wind", tws.root, twd.root), { className: "wind" }),
+  group(
+    "Seegang",
+    height.root,
+    period.root,
+    seaFrom.root,
+    depth.root,
+    el("p", {
+      className: "hint",
+      textContent: "Höhe und Periode des Spektrums, einzelne Wellen werden bis doppelt so hoch. Die Bremswirkung der Wellen ist eher zu klein.",
+    }),
+  ),
   group("Segel", el("label", { className: "check" }, assist, "Trimmhilfe"), ...trims.map((t) => t.root), reef.root),
   group(
     "Zeit",
@@ -227,6 +268,7 @@ $("controls").append(
 tws.show(controls.tws);
 twd.show(controls.twd);
 reef.show(controls.red);
+showSea();
 showTrim();
 helm("auto");
 
@@ -387,7 +429,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   } else if (m.type === "frame") {
     ({ snapshot, trim } = m);
     achieved = m.rate;
-    scene?.update(m.snapshot, m.sails, trim.camber, snapshot[index.rudder], snapshot[index.boom]);
+    scene?.update(m.snapshot, m.sails, m.waves, trim.camber, snapshot[index.rudder], snapshot[index.boom]);
   } else if (m.type === "bench") {
     bench.disabled = false;
     benchOut.textContent = `Bis ${num(m.factor, 1)}-fache Echtzeit (${num(m.fine, 1)}-fach mit halbem Zeitschritt)`;

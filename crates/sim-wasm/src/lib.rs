@@ -7,12 +7,35 @@ use sim_core::hull::mesh::Mesh;
 use sim_core::math::Quat;
 use sim_core::sim::{Component, Controls, Helm, Sim, SimState, Yacht, DEFAULT_DT, SNAPSHOT_FIELDS};
 use sim_core::tables::OrcTables;
+use sim_core::waves::{Jonswap, Waves};
 use wasm_bindgen::prelude::*;
+
+/// Wellen je Seegang: Kompromiss zwischen Rechenzeit und Wiederholung
+const N_WAVES: usize = 32;
+const SPREAD: f64 = 2.0;
+/// Änderungen blenden über: signifikante Höhe in m je Sekunde (Setzung)
+const RAMP: f64 = 0.2;
+
+#[derive(Clone, Copy, PartialEq)]
+struct SeaState {
+    hs: f64,
+    tp: f64,
+    /// Laufrichtung, rad
+    dir: f64,
+    depth: f64,
+}
+
+impl SeaState {
+    const CALM: Self = Self { hs: 0.0, tp: 4.0, dir: 0.0, depth: f64::INFINITY };
+}
 
 #[wasm_bindgen]
 pub struct WasmSim {
     sim: Sim,
     wind: LogWind,
+    sea: Waves,
+    /// jetzt und gewünscht
+    sea_state: [SeaState; 2],
 }
 
 #[wasm_bindgen]
@@ -43,7 +66,51 @@ impl WasmSim {
             4 => Yacht::with_strips(boat, tables, [keel_polar, rudder_polar], false)?.with_sails(sail_polar)?,
             _ => return Err(format!("Stufe {stage} gibt es nicht")),
         };
-        Ok(Self { sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT), wind: LogWind::from_twa(0.0, 0.0) })
+        Ok(Self {
+            sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT),
+            wind: LogWind::from_twa(0.0, 0.0),
+            sea: Waves::new(f64::INFINITY),
+            sea_state: [SeaState::CALM; 2],
+        })
+    }
+
+    /// Strahlung und Beugung aus `boats/*_seakeeping.csv`, nötig für Seegang
+    pub fn load_seakeeping(&mut self, text: &str) -> Result<(), String> {
+        self.sim.yacht = self.sim.yacht.clone().with_seakeeping(text)?;
+        Ok(())
+    }
+
+    /// Windsee: signifikante Höhe m, Periode s, Laufrichtung rad, Wassertiefe m
+    /// (`Infinity` = tief). Wirkt nicht schlagartig, sondern blendet über.
+    pub fn set_sea(&mut self, hs: f64, tp: f64, dir: f64, depth: f64) {
+        self.sea_state[1] = SeaState { hs, tp, dir, depth };
+    }
+
+    /// Je Welle kx, ky, Amplitude, ω, Phase: η = Σ a cos(kx x + ky y - ω t + φ)
+    pub fn waves(&self) -> Vec<f64> {
+        self.sea.waves.iter().flat_map(|w| [w.kx, w.ky, w.amplitude, w.omega, w.phase]).collect()
+    }
+
+    /// Der gewünschte Seegang gilt sofort
+    pub fn skip_blend(&mut self) {
+        self.sea_state[0] = SeaState { hs: 0.0, ..self.sea_state[1] };
+        self.blend_sea(f64::INFINITY);
+    }
+
+    fn blend_sea(&mut self, seconds: f64) {
+        let [now, want] = &mut self.sea_state;
+        if now == want {
+            return;
+        }
+        if now.hs == 0.0 {
+            *now = SeaState { hs: 0.0, ..*want };
+        }
+        // Andere Periode oder Richtung heißt andere Wellen: erst abklingen lassen
+        let same = SeaState { hs: want.hs, ..*now } == *want;
+        let goal = if same { want.hs } else { 0.0 };
+        now.hs += (goal - now.hs).clamp(-RAMP * seconds, RAMP * seconds);
+        let spectrum = Jonswap { hs: now.hs, tp: now.tp, gamma: 3.3 };
+        self.sea = Waves::sea(&spectrum, now.dir, SPREAD, now.depth, N_WAVES, 1);
     }
 
     /// Wind in m/s und rad, positiv = von Steuerbord bei Kurs Nord
@@ -73,6 +140,7 @@ impl WasmSim {
         let mut s = SimState::at_rest();
         s.q = Quat::from_euler(0.0, 0.0, course);
         s.nu[0] = speed;
+        s.slow[0] = speed;
         self.sim.state = s;
         self.sim.time = 0.0;
         self.sim.controls.course = course;
@@ -129,14 +197,23 @@ impl WasmSim {
     }
 
     pub fn step(&mut self, n: u32) {
+        self.blend_sea(n as f64 * self.sim.dt);
         for _ in 0..n {
-            self.sim.step(&FlatWater, &self.wind);
+            if self.sea.waves.is_empty() {
+                self.sim.step(&FlatWater, &self.wind);
+            } else {
+                self.sim.step(&self.sea, &self.wind);
+            }
         }
     }
 
     /// Als `Float64Array`, Reihenfolge siehe `fields()`
     pub fn snapshot(&self) -> Vec<f64> {
-        self.sim.snapshot(&FlatWater, &self.wind)
+        if self.sea.waves.is_empty() {
+            self.sim.snapshot(&FlatWater, &self.wind)
+        } else {
+            self.sim.snapshot(&self.sea, &self.wind)
+        }
     }
 
     fn mesh(&self) -> Option<&Mesh> {

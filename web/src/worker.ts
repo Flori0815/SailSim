@@ -4,13 +4,15 @@ import yd41 from "../../boats/yd41.toml?raw";
 import keel from "../../foils/naca0020.csv?raw";
 import rudder from "../../foils/naca0010.csv?raw";
 import sail from "../../foils/sail.csv?raw";
+import yd41Sea from "../../boats/yd41_seakeeping.csv?raw";
+import obrigadoSea from "../../boats/obrigado_seakeeping.csv?raw";
 import init, { WasmSim } from "./pkg/sim_wasm";
 import wasmUrl from "./pkg/sim_wasm_bg.wasm?url";
-import { DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker } from "./protocol";
+import { DEEP, DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker } from "./protocol";
 import { assist } from "./trim";
 
 // Der Name des Workers trägt die Wahl des Boots
-const boat = self.name === "obrigado" ? obrigado : yd41;
+const [boat, seakeeping] = self.name === "obrigado" ? [obrigado, obrigadoSea] : [yd41, yd41Sea];
 
 /** 10 ms: der Halbierungstest (docs/validierung.md) zeigt, dass das reicht */
 const DT = 0.01;
@@ -43,6 +45,10 @@ const BENCH: Controls = {
   red: 2,
   tws: 10,
   twd: 0,
+  hs: 0,
+  tp: 4,
+  sea: 0,
+  depth: DEEP,
 };
 const spent: { real: number; sim: number }[] = [];
 
@@ -59,6 +65,7 @@ async function orcFile(path: string): Promise<string> {
 function create(orc: string[]): WasmSim {
   const [a, b, c, d, e, f] = orc;
   const s = new WasmSim(boat, a, b, c, d, e, f, keel, rudder, sail, 4);
+  s.load_seakeeping(seakeeping);
   s.set_dt(DT);
   return s;
 }
@@ -66,6 +73,7 @@ function create(orc: string[]): WasmSim {
 /** Überträgt die Regler; der Trimm folgt auf Wunsch dem wahren Windwinkel */
 function steer(s: WasmSim, c: Controls) {
   s.set_wind(c.tws * KNOT, c.twd * DEG);
+  s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity);
   s.set_controls(1, c.red, c.course * DEG);
   if (c.helm === "auto") s.helm_course();
   else s.helm_rudder(c.rudder * DEG);
@@ -113,10 +121,12 @@ function tick() {
     return;
   }
   const sails = sim.sails();
+  const waves = sim.waves();
   const { sheet, twist, camber } = controls;
-  post({ type: "frame", snapshot, sails, trim: { sheet, twist, camber }, rate: sum.sim / sum.real }, [
+  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, rate: sum.sim / sum.real }, [
     snapshot.buffer,
     sails.buffer,
+    waves.buffer,
   ]);
 }
 
@@ -127,6 +137,7 @@ function bench(orc: string[]) {
     s.set_dt(dt);
     const c = structuredClone(controls ?? BENCH);
     steer(s, c);
+    s.skip_blend();
     s.reset(c.course * DEG, START_SPEED);
     s.step(200);
     const t = performance.now();

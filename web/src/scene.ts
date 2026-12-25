@@ -14,6 +14,18 @@ const ROWS = STRIPS + 2;
 const TRACK = 1500;
 const STREAKS = 90;
 const AREA = 45;
+const WAVES = 32;
+/** Wellen laufen in der Ferne aus: dort ist das Netz zu grob */
+const FADE = [70, 240];
+
+/** Wasserfläche 1000 m × 1000 m, am Boot alle 0,5 m ein Punkt, außen gröber */
+function sea() {
+  const g = new THREE.PlaneGeometry(2, 2, 160, 160);
+  const a = g.attributes.position as THREE.BufferAttribute;
+  const wide = (u: number) => 40 * u + 460 * u ** 5;
+  for (let i = 0; i < a.count; i++) a.setXY(i, wide(a.getX(i)), wide(a.getY(i)));
+  return g;
+}
 
 export class Scene {
   private renderer: THREE.WebGLRenderer;
@@ -26,6 +38,8 @@ export class Scene {
   private boom = new THREE.Mesh();
   private sails: THREE.BufferGeometry[] = [];
   private water: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  /** kx, ky, Amplitude, Phase am Boot */
+  private waves = Array.from({ length: WAVES }, () => new THREE.Vector4());
   private track = new THREE.BufferGeometry();
   private trackPoints: number[] = [];
   private streaks: THREE.LineSegments;
@@ -46,26 +60,33 @@ export class Scene {
     this.world.rotation.x = Math.PI / 2;
 
     this.water = new THREE.Mesh(
-      new THREE.PlaneGeometry(1000, 1000),
+      sea(),
       new THREE.ShaderMaterial({
         transparent: true,
         side: THREE.DoubleSide,
-        uniforms: { origin: { value: new THREE.Vector2() }, water: { value: WATER }, sky: { value: SKY } },
-        vertexShader: `varying vec2 p; varying vec3 eye; uniform vec2 origin;
-          void main() { p = position.xy + origin; vec4 v = modelViewMatrix * vec4(position, 1.0);
+        uniforms: { origin: { value: new THREE.Vector2() }, waves: { value: this.waves }, water: { value: WATER }, sky: { value: SKY } },
+        vertexShader: `varying vec2 p; varying vec3 eye; varying vec2 slope; uniform vec2 origin; uniform vec4 waves[${WAVES}];
+          void main() { float eta = 0.0; slope = vec2(0.0);
+          for (int i = 0; i < ${WAVES}; i++) { vec4 w = waves[i]; float a = dot(w.xy, position.xy) + w.w;
+            eta += w.z * cos(a); slope -= w.z * w.xy * sin(a); }
+          float fade = 1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, length(position.xy)); slope *= fade;
+          p = position.xy + origin; vec4 v = modelViewMatrix * vec4(position.xy, -eta * fade, 1.0);
           eye = v.xyz; gl_Position = projectionMatrix * v; }`,
         // Kartengitter: 10 m fein, 50 m kräftig
-        fragmentShader: `varying vec2 p; varying vec3 eye; uniform vec3 water; uniform vec3 sky;
+        fragmentShader: `varying vec2 p; varying vec3 eye; varying vec2 slope; uniform vec3 water; uniform vec3 sky;
           float grid(float s) { vec2 q = p / s; vec2 d = abs(fract(q - 0.5) - 0.5) / fwidth(q);
             return 1.0 - min(min(d.x, d.y), 1.0); }
           void main() { float far = length(eye); float g = 0.22 * grid(10.0) + 0.4 * grid(50.0);
             vec3 c = mix(water, vec3(0.08, 0.19, 0.29), g * (1.0 - smoothstep(60.0, 260.0, far)));
+            // Licht aus fester Richtung macht die Wellenflanken sichtbar
+            c *= 1.0 + clamp(1.6 * dot(slope, vec2(0.8, -0.6)), -0.45, 0.35);
             float fog = smoothstep(90.0, 420.0, far);
             gl_FragColor = vec4(mix(c, sky, fog), mix(0.62, 1.0, fog));
             #include <colorspace_fragment>
           }`,
       }),
     );
+    this.water.frustumCulled = false;
     this.world.add(this.water, this.boat);
 
     this.track.setAttribute("position", new THREE.BufferAttribute(new Float32Array(TRACK * 3), 3));
@@ -176,7 +197,7 @@ export class Scene {
   }
 
   /** `sails`: je Streifen Vorliek, Höhe, Sehne, Winkel, Zirkulation; `camber` in Prozent */
-  update(s: Float64Array, sails: Float64Array, camber: [number, number], rudder: number, boom: number) {
+  update(s: Float64Array, sails: Float64Array, waves: Float64Array, camber: [number, number], rudder: number, boom: number) {
     const pos = new THREE.Vector3(s[1], s[2], s[3]);
     // Neustart: Spur verwerfen
     if (s[0] < this.lastTime) this.trackPoints = [];
@@ -187,8 +208,21 @@ export class Scene {
     this.rudder.rotation.z = -rudder;
     this.boom.rotation.z = -boom;
     this.water.material.uniforms.origin.value.set(pos.x, pos.y);
+    // Phase am Boot in doppelter Genauigkeit, sonst zittern die Wellen fern vom Start
+    this.waves.forEach((w, i) => {
+      const [kx, ky, a, omega, phase] = waves.subarray(5 * i, 5 * i + 5);
+      if (a) w.set(kx, ky, a, (kx * pos.x + ky * pos.y - omega * s[0] + phase) % (2 * Math.PI));
+      else w.set(0, 0, 0, 0);
+    });
     this.drawTrack(pos);
     sails.length && this.sails.forEach((g, k) => this.drawSail(g, sails.subarray(k * STRIPS * 5), camber[k] / 100));
+  }
+
+  /** Wasserhöhe relativ zum Boot, wie im Shader */
+  private surface(x: number, y: number) {
+    const fade = 1 - THREE.MathUtils.smoothstep(Math.hypot(x, y), FADE[0], FADE[1]);
+    if (!fade || !this.waves[0].z) return 0;
+    return fade * this.waves.reduce((e, w) => e + w.z * Math.cos(w.x * x + w.y * y + w.w), 0);
   }
 
   private drawTrack(p: THREE.Vector3) {
@@ -197,8 +231,9 @@ export class Scene {
     if (!n || Math.hypot(p.x - t[n - 2], p.y - t[n - 1]) > 0.7) t.push(p.x, p.y);
     if (t.length > 2 * TRACK - 2) t.splice(0, 2);
     const a = this.track.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < t.length / 2; i++) a.setXYZ(i, t[2 * i] - p.x, t[2 * i + 1] - p.y, -0.03);
-    a.setXYZ(t.length / 2, 0, 0, -0.03);
+    const point = (i: number, x: number, y: number) => a.setXYZ(i, x, y, -0.03 - this.surface(x, y));
+    for (let i = 0; i < t.length / 2; i++) point(i, t[2 * i] - p.x, t[2 * i + 1] - p.y);
+    point(t.length / 2, 0, 0);
     a.needsUpdate = true;
     this.track.setDrawRange(0, t.length / 2 + 1);
   }

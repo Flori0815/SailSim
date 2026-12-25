@@ -1,6 +1,7 @@
 //! Kommandozeile: Zeitreihen und Validierungsbericht. Aus dem Repo-Wurzelverzeichnis starten.
 mod m4;
 mod m6;
+mod m7;
 
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
@@ -10,6 +11,8 @@ use sim_core::math::{Quat, Vec3};
 use sim_core::sim::*;
 use sim_core::tables::OrcTables;
 use sim_core::units::{DEG, REF_KNOT};
+use sim_core::waves::{Jonswap, Waves};
+use std::f64::consts::PI;
 use std::fmt::Write as _;
 use std::fs;
 
@@ -21,8 +24,11 @@ sailsim report-m2 [datei.md]                   Rumpfnetz: Schwimmlage, GZ, Empfi
 sailsim report-m3 [datei.md]                   Streifen, 6 DOF: Polare, Rollen, Drehkreis, Wende
 sailsim trim-m4                                Trimm der Segelstreifen optimieren, schreibt validation/m4_trim.csv
 sailsim report-m4 [datei.md]                   Segelstreifen: Polare, Kräfte gegen ORC, Wende, Halse
+sailsim report-m7 [datei.md]                   Seegang: Bewegungen, Zusatzwiderstand, Fahrt
+sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
 sailsim report-m6 [datei.md]                   Dehler 37 gegen Testpolare, Obrigado mit Fehlerband, schreibt polars/
 sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
+sailsim series-see TWS TWA FLAT RED SEKUNDEN HS TP               dasselbe im Seegang, YD-41, ohne Kopfzeile
 sailsim balance[-netz|-6dof|-segel] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
 TWS in Knoten (0,5144 m/s wie in der Referenz), TWA in Grad, positiv = Wind von Steuerbord.";
 
@@ -70,6 +76,27 @@ fn strips(fit_gz: bool, change: impl Fn(&mut Boat)) -> Res<Yacht> {
     change(&mut b);
     let (k, r) = (read("foils/naca0020.csv")?, read("foils/naca0010.csv")?);
     Ok(Yacht::with_strips(b, tables()?, [&k, &r], fit_gz)?)
+}
+
+/// Rumpf ohne Anhänge und Massendaten für tools/seakeeping.py
+fn mesh(name: &str) -> Res<()> {
+    let b = Boat::from_toml(&read(&format!("boats/{name}.toml"))?)?;
+    let hull = HullForm::fit(&b.hull, Resolution { half_length: 20, below: 10, above: 2 })?.hull;
+    let y = Yacht::with_mesh(b, tables()?)?;
+    let f = y.floating.as_ref().ok_or("kein Netz")?;
+    let (heave, pitch) = f.stiffness().ok_or("schwimmt nicht")?;
+    let d = &y.boat.dynamics;
+    println!("mass {} cog {} {} {} k {} {} {}", f.mass, f.cog.x, f.cog.y, f.cog.z, d.kxx, d.kyy, d.kzz);
+    println!("stiffness {heave} {pitch}");
+    hull.verts.iter().for_each(|v| println!("v {} {} {}", v.x, v.y, v.z));
+    hull.tris.iter().for_each(|t| println!("t {} {} {}", t[0], t[1], t[2]));
+    // Kiel und Ruder stehen im Gesamtnetz hinter dem Rumpf
+    let n = HullForm::fit(&y.boat.hull, Resolution::default())?.hull.verts.len();
+    for t in f.mesh.tris.iter().filter(|t| t[0] >= n) {
+        let p = t.map(|i| f.mesh.verts[i]).map(|v| format!("{} {} {}", v.x, v.y, v.z));
+        println!("a {}", p.join(" "));
+    }
+    Ok(())
 }
 
 fn start(y: &Yacht, tws: f64, twa: f64, flat: f64, red: f64) -> (Sim, LogWind) {
@@ -525,6 +552,8 @@ fn main() -> Res<()> {
         }
         Some("report-m2") => report_m2(args.get(1))?,
         Some("report-m3") => report_m3(args.get(1))?,
+        Some("mesh") => mesh(args.get(1).ok_or("Name des Boots fehlt")?)?,
+        Some("report-m7") => m7::report(args.get(1))?,
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
         Some("report-m4") => m4::report(args.get(1))?,
@@ -539,6 +568,21 @@ fn main() -> Res<()> {
                     sim.step(&FlatWater, &wind);
                 }
                 let row: Vec<String> = sim.snapshot(&FlatWater, &wind).iter().map(|v| format!("{v:?}")).collect();
+                println!("{}", row.join(","));
+            }
+        }
+        // Seegang wie die Oberfläche ihn erzeugt, für den Vergleich mit WASM
+        Some("series-see") => {
+            let a = nums(7)?;
+            let y = Yacht::with_seakeeping(stage("-segel")?, &read("boats/yd41_seakeeping.csv")?)?;
+            let (mut sim, wind) = start(&y, a[0], a[1], a[2], a[3]);
+            let sea =
+                Waves::sea(&Jonswap { hs: a[5], tp: a[6], gamma: 3.3 }, a[1] * DEG + PI, 2.0, f64::INFINITY, 32, 1);
+            for _ in 0..(a[4] * 10.0) as usize {
+                for _ in 0..(0.1 / DEFAULT_DT).round() as usize {
+                    sim.step(&sea, &wind);
+                }
+                let row: Vec<String> = sim.snapshot(&sea, &wind).iter().map(|v| format!("{v:?}")).collect();
                 println!("{}", row.join(","));
             }
         }

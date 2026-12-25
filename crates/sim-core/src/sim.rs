@@ -13,6 +13,7 @@ use crate::hull::form::{HullForm, Resolution};
 use crate::hull::{Hydro, HydroForces};
 use crate::interp::Linear;
 use crate::math::*;
+use crate::seakeeping::{Memory, Seakeeping, N_MEMORY};
 use crate::tables::OrcTables;
 use crate::units::*;
 use core::f64::consts::PI;
@@ -35,6 +36,10 @@ const CROSSFLOW_CD: f64 = 1.0;
 /// Ab dieser Fahrt gilt die Bahnrichtung voll als Bezug, darunter zunehmend der
 /// Kiel (im Stand ist die Bahn unbestimmt). Setzung, unter allen Polarpunkten.
 const TRACK_SPEED: f64 = 1.0;
+/// Glättung für Seegang, s. Restwiderstand folgt dem eigenen Wellensystem, nicht jeder
+/// Orbitalbewegung (Plan 5.2). Setzung: etwa eine lange Begegnungsperiode; ohne Wirkung in
+/// ruhigem Wasser im Gleichgewicht.
+const SLOW: f64 = 5.0;
 
 fn smoothstep(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
@@ -63,9 +68,10 @@ pub enum Component {
     StabilityFit,
     Main,
     Jib,
+    Diffraction,
 }
 
-pub const N_COMP: usize = 19;
+pub const N_COMP: usize = 20;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
@@ -95,6 +101,7 @@ impl Component {
         Self::StabilityFit,
         Self::Main,
         Self::Jib,
+        Self::Diffraction,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -117,6 +124,7 @@ impl Component {
             Self::StabilityFit => "GZ-Korrektur auf Vorgabe",
             Self::Main => "Groß (Streifen)",
             Self::Jib => "Fock (Streifen)",
+            Self::Diffraction => "Beugung der Wellen",
         }
     }
 }
@@ -166,8 +174,12 @@ pub struct Yacht {
     /// GZ-Vorgabe minus GZ des Netzes über der Krängung, m. Nur zum Vergleich mit
     /// der Referenz, deren Rumpfform unbekannt ist.
     pub gz_fit: Option<Linear>,
+    /// Kiel und Ruder: Angriffspunkt und Zusatzmasse quer
+    pub foil_mass: [(Vec3, f64); 2],
     /// M + A
     pub total_mass: Mat6,
+    /// Strahlung und Beugung (M7); `None` = Dämpfung aus Lehr-Maßen
+    pub sea: Option<Seakeeping>,
 }
 
 impl Yacht {
@@ -179,6 +191,11 @@ impl Yacht {
         let cog = Vec3::new(d.cog[0], d.cog[1], d.cog[2]);
         let rigid = rigid_mass(m, cog, [m * d.kxx * d.kxx, m * d.kyy * d.kyy, m * d.kzz * d.kzz]);
         let (hull_added_mass, added_mass) = added_mass(&boat, &hydro);
+        let foil_mass =
+            [(&boat.keel, d.keel_x, &hydro.keel), (&boat.rudder, d.rudder_x, &hydro.rudder)].map(|(f, x, h)| {
+                let m = h.chords.iter().map(|c| RHO_WATER * PI * 0.25 * c * c * f.span / h.chords.len() as f64).sum();
+                (Vec3::new(x, 0.0, boat.hull.tc + 0.5 * f.span), m)
+            });
         let total_mass = core::array::from_fn(|i| add6(&rigid[i], &added_mass[i]));
         Self {
             boat,
@@ -191,8 +208,30 @@ impl Yacht {
             strips: None,
             sails: None,
             gz_fit: None,
+            foil_mass,
             total_mass,
+            sea: None,
         }
+    }
+
+    /// Stufe M7: Strahlung mit Gedächtnis und Beugung statt fester Dämpfung. Die
+    /// Zusatzmasse des Rumpfs gilt dann mit freier Oberfläche; das stationäre Munk-Moment
+    /// bleibt beim Doppelkörper. Das Gleichgewicht in ruhigem Wasser ändert sich nicht.
+    pub fn with_seakeeping(mut self, text: &str) -> Result<Self, String> {
+        if self.floating.is_none() {
+            return Err("Seegang braucht das Rumpfnetz".into());
+        }
+        let sea = Seakeeping::parse(text)?;
+        for i in 0..6 {
+            for j in 0..6 {
+                let d = sea.added_mass[i][j] - self.hull_added_mass[i][j];
+                self.added_mass[i][j] += d;
+                self.total_mass[i][j] += d;
+            }
+        }
+        self.damping = [0.0; 2];
+        self.sea = Some(sea);
+        Ok(self)
     }
 
     /// Stufe M4: Segelstreifen statt ORC-Beiwerten, auf jeder Stufe des Rumpfs
@@ -369,6 +408,8 @@ pub struct Output {
     pub pilot_rate: f64,
     pub sail_rate: SailGamma,
     pub boom_rate: [f64; 2],
+    pub memory_rate: Memory,
+    pub slow_rate: [f64; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -412,17 +453,30 @@ impl Sim {
 
     pub fn step(&mut self, water: &impl WaterSurface, wind: &impl WindField) {
         let rig = self.rig(wind);
+        // Der Wellendruck kostet am meisten und ändert sich langsam: einmal je Schritt, in
+        // Zeitmitte an der vorausgerechneten Lage (Fehler zweiter Ordnung im Zeitschritt)
+        let field = match &self.yacht.floating {
+            Some(f) if !water.components().is_empty() => {
+                let (h, (v, w)) = (0.5 * self.dt, split(&self.state.nu));
+                let q = self.state.q;
+                let mid = self.state.pos + q.rotate(v) * h;
+                Some(f.mesh.wave_field(mid, q.axpy(h, q.rate(w)).normalized(), water, self.time + h))
+            }
+            _ => None,
+        };
         let mut stage = 0;
         let next = rk4(&self.state, self.dt, |s| {
             let t = self.time + [0.0, 0.5, 0.5, 1.0][stage] * self.dt;
             stage += 1;
-            let o = self.evaluate(s, t, water, wind, rig.as_ref());
+            let o = self.evaluate(s, t, water, wind, rig.as_ref(), field.as_deref());
             let mut d = s.derivative(o.accel);
             d.gamma = o.gamma_rate;
             d.rudder = o.rudder_rate;
             d.pilot = o.pilot_rate;
             d.sails = o.sail_rate;
             d.boom = o.boom_rate;
+            d.memory = o.memory_rate;
+            d.slow = o.slow_rate;
             d
         });
         self.state = next;
@@ -435,7 +489,7 @@ impl Sim {
 
     /// Wie `output` mit schon berechnetem Rigg
     pub fn output_with(&self, water: &impl WaterSurface, wind: &impl WindField, rig: Option<&Rig>) -> Output {
-        self.evaluate(&self.state, self.time, water, wind, rig)
+        self.evaluate(&self.state, self.time, water, wind, rig, None)
     }
 
     /// Rigg und Wirbeleinfluss zum jetzigen Zustand
@@ -508,6 +562,7 @@ impl Sim {
         water: &impl WaterSurface,
         wind: &impl WindField,
         rig: Option<&Rig>,
+        field: Option<&[(f64, f64)]>,
     ) -> Output {
         let y = &self.yacht;
         let (v_body, w_body) = split(&s.nu);
@@ -561,6 +616,11 @@ impl Sim {
         let limit = |a: f64| a.clamp(-STALL_END, STALL_END) * hold;
         let tws = level(wind_ref).norm();
         let hydro = y.hydro.forces(speed, heel, limit(leeway), limit(foil_angle), Some(tws));
+        let residuary = match y.sea {
+            // aufrecht gerechnet ist der Restwiderstand außer über die Fahrt unabhängig vom Rest
+            Some(_) => y.hydro.forces(s.slow[0], heel, 0.0, 0.0, None).residuary,
+            None => hydro.residuary,
+        };
         let crossflow = (1.0 - hold) * 0.5 * RHO_WATER * CROSSFLOW_CD * y.hydro.lateral_area() * v_lee * v_lee.abs();
 
         // --- Lasten: (längs, nach Lee, krängendes Moment)
@@ -603,7 +663,7 @@ impl Sim {
             ),
             (Component::HullFriction, row(track, -hydro.hull_friction, 0.0, 0.0, 0.0)),
             (Component::AppendageFriction, row(track, -hydro.appendage_friction, 0.0, 0.0, 0.0)),
-            (Component::Residuary, row(track, -hydro.residuary, 0.0, 0.0, 0.0)),
+            (Component::Residuary, row(track, -residuary, 0.0, 0.0, 0.0)),
             (Component::Induced, row(track, -hydro.induced, 0.0, 0.0, 0.0)),
             (Component::SideForce, row(track, 0.0, -hydro.side, -hydro.rm_side, 0.0)),
             (Component::CrossFlow, row(hull, 0.0, -crossflow, crossflow * depth, 0.0)),
@@ -644,7 +704,10 @@ impl Sim {
             loads[Component::StabilityFit as usize][3] = if roll > 0.0 { -m } else { m };
         }
         if let Some(f) = &y.floating {
-            loads[Component::Hydrostatics as usize] = f.mesh.pressure(s.pos, s.q, water, t).load;
+            loads[Component::Hydrostatics as usize] = match field {
+                Some(w) => f.mesh.pressure_in(s.pos, s.q, w).load,
+                None => f.mesh.pressure(s.pos, s.q, water, t).load,
+            };
             let weight = s.q.unrotate(Vec3::Z * (f.mass * G));
             loads[Component::Weight as usize] = join(weight, f.cog.cross(weight));
             let pitch_rate = s.q.rotate(w_body).dot(stb);
@@ -652,6 +715,32 @@ impl Sim {
                 s.q.unrotate(Vec3::Z * (-y.damping[0] * (v_world - water.velocity(s.pos, t)).z)),
                 s.q.unrotate(stb * (-y.damping[1] * pitch_rate)),
             );
+        }
+        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 2]);
+        if let Some(sea) = &y.sea {
+            let (radiated, rate) = sea.radiation(&s.memory, &s.nu);
+            loads[Component::Radiation as usize] = radiated;
+            memory_rate = rate;
+            let mut f = sea.diffraction(water.components(), s.pos.x, s.pos.y, yaw, t);
+            // Kiel und Ruder: Zusatzmasse mal Beschleunigung des Wassers. Den Druck auf
+            // ihr Volumen enthält schon die Druckintegration.
+            for (r, m) in y.foil_mass {
+                let a = s.q.unrotate(water.acceleration(s.pos + s.q.rotate(r), t));
+                let side = Vec3::Y * (m * a.y);
+                f = add6(&f, &join(side, r.cross(side)));
+            }
+            loads[Component::Diffraction as usize] = f;
+            // Munk-Moment des schwankenden Anstellwinkels. Stationär hebt es die Spiegelung
+            // an der Oberfläche auf. Anströmung gemittelt über zwei Punkte des Rumpfs.
+            let quarter = 0.25 * y.boat.hull.lwl;
+            let orbital = [quarter, -quarter]
+                .map(|x| water.velocity(s.pos + s.q.rotate(Vec3::new(x, 0.0, 0.5 * y.boat.hull.tc)), t))
+                .iter()
+                .fold(Vec3::ZERO, |a, b| a + *b * 0.5);
+            let w = v_body.z - s.q.unrotate(orbital).z;
+            let a = &sea.added_mass;
+            loads[Component::Munk as usize][4] += (a[2][2] - a[0][0]) * v_body.x * (w - s.slow[1]);
+            slow_rate = [(speed - s.slow[0]) / SLOW, (w - s.slow[1]) / SLOW];
         }
         let mut track_loads = [[0.0; 6]; N_COMP];
         let mut sum = [0.0; 6];
@@ -697,6 +786,8 @@ impl Sim {
             pilot_rate,
             sail_rate,
             boom_rate,
+            memory_rate,
+            slow_rate,
         }
     }
 }

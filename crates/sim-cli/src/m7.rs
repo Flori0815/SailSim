@@ -1,0 +1,309 @@
+//! M7: Seegang. Bewegungen gegen Capytaine, Zusatzwiderstand gegen die Energiebilanz,
+//! Obrigado unter Segeln.
+use crate::*;
+use sim_core::env::WaterSurface;
+use sim_core::math::{split, Vec6};
+use sim_core::waves::{Jonswap, Waves};
+use std::f64::consts::PI;
+
+const DEEP: f64 = f64::INFINITY;
+const DT: f64 = 0.01;
+
+pub fn yacht(name: &str) -> Res<Yacht> {
+    let b = Boat::from_toml(&read(&format!("boats/{name}.toml"))?)?;
+    Ok(strips(false, |x| *x = b.clone())?.with_seakeeping(&read(&format!("boats/{name}_seakeeping.csv"))?)?)
+}
+
+fn only(sim: &mut Sim, on: &[Component]) {
+    Component::ALL.iter().for_each(|c| sim.enabled.set(*c, on.contains(c)));
+}
+
+/// Tauchen (m/m) und Stampfen (rad/m) ohne Fahrt, Kurs gehalten
+fn response(y: &Yacht, omega: f64, dir: f64) -> [f64; 2] {
+    let mut s = Sim::new(y.clone(), SimState::at_rest(), 0.02);
+    only(&mut s, &[Component::Hydrostatics, Component::Weight, Component::Radiation, Component::Diffraction]);
+    s.locks.yaw = true;
+    let f = y.floating.as_ref().and_then(|f| f.float_at(0.0)).expect("Boot schwimmt nicht");
+    s.state.pos.z = f.sinkage;
+    let a = 0.01;
+    let mut w = Waves::new(DEEP);
+    w.add(a, omega, dir, 0.0);
+    let calm = LogWind::from_twa(0.0, 0.0);
+    let n = (2.0 * PI / omega / s.dt).round() as usize;
+    let mut sum = [[0.0; 2]; 2];
+    for i in 0..10 * n {
+        s.step(&w, &calm);
+        if i >= 6 * n {
+            let p = omega * s.time;
+            for (c, v) in sum.iter_mut().zip([s.state.pos.z - f.sinkage, s.state.q.to_euler().1 - f.trim]) {
+                *c = [c[0] + v * p.cos(), c[1] + v * p.sin()];
+            }
+        }
+    }
+    sum.map(|c| c[0].hypot(c[1]) * 2.0 / (4 * n) as f64 / a)
+}
+
+struct Tow {
+    /// davon Druckintegration, Strahlung, Beugung
+    parts: [f64; 3],
+    /// mittlere Bremskraft, N
+    drag: f64,
+    /// Zusatzwiderstand aus der abgestrahlten Energie, N
+    energy: f64,
+    heave: f64,
+    pitch: f64,
+}
+
+/// Schleppversuch: gegen die Welle, Fahrt festgehalten, Tauchen und Stampfen frei
+fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -> Tow {
+    let mut s = Sim::new(y.clone(), SimState::at_rest(), DT);
+    only(
+        &mut s,
+        &[Component::Hydrostatics, Component::Weight, Component::Radiation, Component::Diffraction, Component::Munk],
+    );
+    s.locks.yaw = true;
+    s.state.nu[0] = speed;
+    let (a, length) = wave.unwrap_or((0.0, 10.0));
+    let w = Waves::regular(a, length, PI, DEEP);
+    let (k, omega) = (w.waves[0].k, w.waves[0].omega);
+    let encounter = omega + k * speed;
+    let calm = LogWind::from_twa(0.0, 0.0);
+    let n = (2.0 * PI / encounter / DT).round() as usize;
+    // Abschnitte: Lage, Breite, b' = b - U da/dx bei der Begegnungsfrequenz
+    let mut xs: Vec<f64> = sections.iter().map(|r| r[1]).collect();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup();
+    let dx = xs[1] - xs[0];
+    let at = |x: f64, col: usize| {
+        let v: Vec<(f64, f64)> = sections.iter().filter(|r| r[1] == x).map(|r| (r[0], r[col])).collect();
+        let i = v.partition_point(|p| p.0 < encounter).clamp(1, v.len() - 1);
+        let f = ((encounter - v[i - 1].0) / (v[i].0 - v[i - 1].0)).clamp(0.0, 1.0);
+        v[i - 1].1 + f * (v[i].1 - v[i - 1].1)
+    };
+    // Enden: Zusatzmasse null vor dem Bug und hinter dem Heck
+    let mass = |i: isize| if i < 0 || i as usize >= xs.len() { 0.0 } else { at(xs[i as usize], 2) };
+    let damping: Vec<f64> = (0..xs.len())
+        .map(|i| at(xs[i], 3) - speed * (mass(i as isize + 1) - mass(i as isize - 1)) / (2.0 * dx))
+        .collect();
+    let (settle, count) = (12 * n, 8 * n);
+    let (mut force, mut square) = (0.0, vec![0.0; xs.len()]);
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let depth = 0.5 * y.boat.hull.tc;
+    let mut parts = [0.0; 3];
+    for i in 0..settle + count {
+        s.step(&w, &calm);
+        s.state.nu[0] = speed;
+        if i < settle {
+            continue;
+        }
+        let o = s.output(&w, &calm);
+        let sum = Component::ALL
+            .iter()
+            .filter(|c| s.enabled.get(**c))
+            .fold([0.0; 6], |a: Vec6, c| core::array::from_fn(|j| a[j] + o.loads[*c as usize][j]));
+        force -= s.state.q.rotate(split(&sum).0).x / count as f64;
+        for (p, c) in parts.iter_mut().zip([Component::Hydrostatics, Component::Radiation, Component::Diffraction]) {
+            *p -= s.state.q.rotate(split(&o.loads[c as usize]).0).x / count as f64;
+        }
+        let (v, r) = split(&s.state.nu);
+        for (x, q) in xs.iter().zip(&mut square) {
+            let p = Vec3::new(*x, 0.0, depth);
+            let water = s.state.q.unrotate(w.velocity(s.state.pos + s.state.q.rotate(p), s.time));
+            let rel = v.z - r.y * x - water.z;
+            *q += rel * rel / count as f64;
+        }
+        for (j, m) in [s.state.pos.z, s.state.q.to_euler().1].iter().enumerate() {
+            (lo[j], hi[j]) = (lo[j].min(*m), hi[j].max(*m));
+        }
+    }
+    // Leistung ½ b' V² je Länge, je Begegnungsperiode kommt das Boot eine Wellenlänge
+    // gegen die Welle voran: R λ = T_e ∫ ½ b' V² dx, also R = k/(2 ω_e) ∫ b' V² dx
+    let energy = k / (2.0 * encounter) * damping.iter().zip(&square).map(|(b, q)| b * 2.0 * q * dx).sum::<f64>();
+    Tow { parts, drag: force, energy, heave: 0.5 * (hi[0] - lo[0]) / a, pitch: 0.5 * (hi[1] - lo[1]) / (a * k) }
+}
+
+struct Trip {
+    speed: f64,
+    roll: f64,
+    pitch: f64,
+    /// Effektivwert der Senkrechtbeschleunigung am Bug, in g
+    bow: f64,
+    /// mehr als 45° vom Kurs abgekommen
+    broach: bool,
+}
+
+/// Drei Minuten unter Segeln mit Autopilot, ausgewertet ab der ersten Minute
+fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface) -> Option<Trip> {
+    let (mut s, wind) = start(y, tws, twa, sails[0], sails[1]);
+    s.dt = DT;
+    s.state.nu[0] = 2.5;
+    s.state.slow[0] = 2.5;
+    let (skip, count) = (6000, 12000);
+    let bow = Vec3::new(0.5 * y.boat.hull.lwl, 0.0, 0.0);
+    let mut last = 0.0;
+    let (mut m, mut v) = ([0.0; 2], [0.0; 3]);
+    let from = |s: &Sim| (s.state.pos.x, s.state.pos.y);
+    let (mut origin, mut broach) = ((0.0, 0.0), false);
+    for i in 0..skip + count {
+        s.step(sea, &wind);
+        let (vb, w) = split(&s.state.nu);
+        let up = s.state.q.rotate(vb + w.cross(bow)).z;
+        let e = s.state.q.to_euler();
+        if !e.0.is_finite() || e.0.abs() > 80.0 * DEG {
+            return None;
+        }
+        broach |= e.2.abs() > 45.0 * DEG;
+        if i == skip {
+            origin = from(&s);
+        }
+        if i > skip {
+            let a = (up - last) / DT;
+            for (x, k) in [(e.0, 0), (e.1, 1)] {
+                m[k] += x / count as f64;
+                v[k] += x * x / count as f64;
+            }
+            v[2] += a * a / count as f64;
+        }
+        last = up;
+    }
+    let p = from(&s);
+    let sd = |k: usize| (v[k] - m[k] * m[k]).max(0.0).sqrt() / DEG;
+    Some(Trip {
+        speed: (p.0 - origin.0).hypot(p.1 - origin.1) / (count as f64 * DT) / REF_KNOT,
+        roll: sd(0),
+        pitch: sd(1),
+        bow: v[2].sqrt() / sim_core::units::G,
+        broach,
+    })
+}
+
+pub fn report(out: Option<&String>) -> Res<()> {
+    let y = yacht("obrigado")?;
+    let mut s = String::from(
+        "# M7: Seegang, Obrigado\n\nErzeugt mit `sailsim report-m7 docs/m7_bericht.md`. Nicht von Hand ändern. Erläuterung in \
+         [validierung.md](validierung.md).\n\n## Bewegungen ohne Fahrt gegen Capytaine\n\nZeitbereich (Druckintegration, Gedächtnis, \
+         Beugung) gegen Frequenzbereich. Tauchen in m je m Wellenamplitude, Stampfen in Grad je m.\n\n\
+         | Wellenlänge m | Richtung | Tauchen | Capytaine | Stampfen | Capytaine |\n|--:|---|--:|--:|--:|--:|\n",
+    );
+    let table = csv("validation/reference/obrigado_rao.csv")?;
+    let top = [2, 3].map(|c| table.iter().map(|r| r[c]).fold(0.0, f64::max));
+    let rows: Vec<&Vec<f64>> = table
+        .iter()
+        .filter(|r| [0.8, 1.4, 2.0, 2.4, 3.0].iter().any(|w| (w - r[0]).abs() < 1e-6))
+        .filter(|r| [0.0, 120.0, 180.0].contains(&r[1]))
+        .collect();
+    let mut worst = [0.0f64; 2];
+    for (r, v) in rows.iter().zip(parallel(&rows, |r| response(&y, r[0], r[1] * DEG))) {
+        let name = if r[1] == 0.0 {
+            "von achtern"
+        } else if r[1] == 180.0 {
+            "von vorn"
+        } else {
+            "60° von vorn"
+        };
+        for k in 0..2 {
+            worst[k] = worst[k].max((v[k] - r[2 + k]).abs() / top[k]);
+        }
+        let _ = writeln!(
+            s,
+            "| {:.0} | {name} | {:.3} | {:.3} | {:.2} | {:.2} |",
+            2.0 * PI * 9.81 / (r[0] * r[0]),
+            v[0],
+            r[2],
+            v[1] / DEG,
+            r[3] / DEG
+        );
+    }
+    let _ = writeln!(
+        s,
+        "\nGrößte Abweichung, bezogen auf den Höchstwert: Tauchen {:.1} %, Stampfen {:.1} %.",
+        100.0 * worst[0],
+        100.0 * worst[1]
+    );
+
+    // --- Zusatzwiderstand
+    let sections = csv("validation/reference/obrigado_sections.csv")?;
+    let speed = 5.0 * REF_KNOT;
+    let still = tow(&y, &sections, speed, None);
+    let cases: Vec<(f64, f64)> =
+        [6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 30.0].iter().map(|r| (0.1, *r)).chain([(0.2, 12.0), (0.2, 15.0)]).collect();
+    s.push_str(
+        "\n## Zusatzwiderstand gegen die Welle\n\nSchleppversuch bei 5 kn. „Simulation“: mittlere Kraft der Simulation gegenüber ruhigem \
+         Wasser. „Energie“: abgestrahlte Leistung nach dem Ansatz von Gerritsma und Beukelman mit der Dämpfung je Rumpfabschnitt aus \
+         Capytaine. Bewegungen je Amplitude beziehungsweise je Wellensteigung.\n\n\
+         | Wellenlänge m | Amplitude m | Tauchen | Stampfen | Simulation N | davon Druck | Strahlung | Beugung | Energie N | Verhältnis |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+    );
+    for ((a, l), t) in cases.iter().zip(parallel(&cases, |c| tow(&y, &sections, speed, Some(*c)))) {
+        let d = t.drag - still.drag;
+        let _ = writeln!(
+            s,
+            "| {l} | {a} | {:.2} | {:.2} | {d:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} |",
+            t.heave,
+            t.pitch,
+            t.parts[0] - still.parts[0],
+            t.parts[1] - still.parts[1],
+            t.parts[2] - still.parts[2],
+            t.energy,
+            d / t.energy
+        );
+    }
+
+    // --- Unter Segeln
+    let seas = [(0.0, 3.0), (0.5, 3.0), (1.0, 4.0), (1.5, 5.0)];
+    let legs =
+        [(10.0, 45.0, [1.0, 2.0]), (16.0, 45.0, [0.7, 1.5]), (16.0, 90.0, [0.8, 1.5]), (16.0, 135.0, [1.0, 2.0])];
+    let rows: Vec<_> = legs
+        .iter()
+        .flat_map(|l| seas.iter().map(move |h| (*l, *h, DEEP)))
+        .chain([(legs[1], (1.0, 4.0), 8.0)])
+        .collect();
+    let seeds = |hs: f64| if hs == 0.0 { 1 } else { 3 };
+    let jobs: Vec<_> = rows.iter().flat_map(|r| (1..=seeds(r.1 .0)).map(move |n| (*r, n))).collect();
+    let trips = parallel(&jobs, |(((tws, twa, sails), (hs, tp), depth), seed)| {
+        let j = Jonswap { hs: *hs, tp: *tp, gamma: 3.3 };
+        trip(&y, *tws, *twa, *sails, &Waves::sea(&j, twa * DEG + PI, 2.0, *depth, 32, *seed))
+    });
+    s.push_str(
+        "\n## Unter Segeln\n\nWindsee aus der Windrichtung (JONSWAP, 32 Wellen, Streuung cos²), Autopilot, ORC-Segel mit festem Trimm. \
+         Je Zeile drei verschiedene Seegänge zu zwei Minuten; Fahrt als Mittel mit Spanne, Schwankungen als Standardabweichung. \
+         Sonnenschuss: mehr als 45° vom Kurs abgekommen.\n\n\
+         | TWS kn | TWA | flat / RED | Hs m / Tp s | Fahrt kn | gegen ruhig % | Rollen ° | Stampfen ° | Bug g | Sonnenschüsse |\n\
+         |--:|--:|:-:|:-:|--:|--:|--:|--:|--:|--:|\n",
+    );
+    let mut trips = trips.into_iter();
+    let mut calm = vec![];
+    for ((tws, twa, sails), (hs, tp), depth) in &rows {
+        let n = seeds(*hs) as usize;
+        let t: Vec<Trip> = trips.by_ref().take(n).flatten().collect();
+        let mean = |f: fn(&Trip) -> f64| t.iter().map(f).sum::<f64>() / t.len() as f64;
+        let v = mean(|t| t.speed);
+        if *hs == 0.0 {
+            calm.push((*tws, *twa, v));
+        }
+        let base = calm.iter().find(|c| (c.0, c.1) == (*tws, *twa)).map_or(f64::NAN, |c| c.2);
+        let range = t.iter().map(|t| (t.speed - v).abs()).fold(0.0, f64::max);
+        let sea = if *hs == 0.0 {
+            "ruhig".into()
+        } else {
+            format!("{hs} / {tp}{}", if depth.is_finite() { ", 8 m tief" } else { "" })
+        };
+        let _ = writeln!(
+            s,
+            "| {tws} | {twa} | {} / {} | {sea} | {v:.2} ± {range:.2} | {:+.1} | {:.1} | {:.1} | {:.2} | {}{} |",
+            sails[0],
+            sails[1],
+            100.0 * (v / base - 1.0),
+            mean(|t| t.roll),
+            mean(|t| t.pitch),
+            mean(|t| t.bow),
+            t.iter().filter(|t| t.broach).count(),
+            if t.len() < n { format!(", {} gekentert", n - t.len()) } else { String::new() }
+        );
+    }
+    match out {
+        Some(p) => fs::write(p, s)?,
+        None => println!("{s}"),
+    }
+    Ok(())
+}

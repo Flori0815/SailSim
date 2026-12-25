@@ -37,6 +37,7 @@ jobs:
           cargo run --release -p sim-cli -- trim-m4
           cargo run --release -p sim-cli -- report-m4 docs/m4_bericht.md
           cargo run --release -p sim-cli -- report-m6 docs/m6_bericht.md
+          cargo run --release -p sim-cli -- report-m7 docs/m7_bericht.md
           git diff --exit-code docs validation polars
 
   reference:

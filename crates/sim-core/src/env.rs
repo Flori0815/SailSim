@@ -1,5 +1,6 @@
 //! Umgebung: Wasseroberfläche und Wind. Seegang (M7) kommt nur hier dazu.
 use crate::math::Vec3;
+use crate::waves::Wave;
 use libm::{cos, log, sin};
 
 pub trait WaterSurface {
@@ -9,6 +10,19 @@ pub trait WaterSurface {
     fn dynamic_pressure(&self, p: Vec3, t: f64) -> f64;
     /// Orbitalgeschwindigkeit, m/s
     fn velocity(&self, p: Vec3, t: f64) -> Vec3;
+    /// Tiefe unter der Oberfläche und dynamischer Druck in einem Aufruf
+    fn depth_and_pressure(&self, p: Vec3, t: f64) -> (f64, f64) {
+        let d = p.z + self.elevation(p.x, p.y, t);
+        (d, if d > 0.0 { self.dynamic_pressure(p, t) } else { 0.0 })
+    }
+    /// Beschleunigung des Wassers am festen Ort, m/s²
+    fn acceleration(&self, _p: Vec3, _t: f64) -> Vec3 {
+        Vec3::ZERO
+    }
+    /// Elementarwellen, für die Beugung am Rumpf
+    fn components(&self) -> &[Wave] {
+        &[]
+    }
 }
 
 pub trait WindField {

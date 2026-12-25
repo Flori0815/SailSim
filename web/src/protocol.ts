@@ -17,7 +17,20 @@ export interface Controls {
   tws: number;
   /** Richtung, aus der der Wind kommt */
   twd: number;
+  /** signifikante Wellenhöhe in m, 0 = glattes Wasser */
+  hs: number;
+  /** Spitzenperiode in s */
+  tp: number;
+  /** Richtung, aus der die Wellen kommen */
+  sea: number;
+  /** Wassertiefe in m */
+  depth: number;
 }
+
+/** Ab dieser Tiefe rechnet der Kern mit tiefem Wasser */
+export const DEEP = 50;
+/** Kürzeste Periode zu einer Wellenhöhe: Steilheit Hs/Wellenlänge höchstens 1/20 (Setzung) */
+export const steepest = (hs: number) => Math.sqrt((2 * Math.PI * 20 * hs) / 9.81);
 
 /** Boot aus der Adresse, `?boot=obrigado` */
 export const BOATS: [string, string][] = [["YD-41", "yd41"], ["Obrigado", "obrigado"]];
@@ -40,7 +53,7 @@ export interface Hull {
 
 export type FromWorker =
   | { type: "ready"; fields: string[]; hull: Hull; rig: Float64Array }
-  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; trim: Trim; rate: number }
+  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; rate: number }
   | { type: "bench"; factor: number; fine: number }
   | { type: "diverged" }
   | { type: "error"; message: string };

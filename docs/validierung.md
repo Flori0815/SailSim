@@ -238,6 +238,42 @@ hin. Wer früher refft, ist etwas langsamer.
 **Am Boot zu messen**, nach Nutzen sortiert: Flügelspannweite und -sehne, Kielsehnen, GM durch
 Krängungsversuch, P, E, I, J. Den Modellfehler zeigt aber nur ein Vergleich mit geloggten Fahrten.
 
+## M7: Seegang
+
+Zahlen in [m7_bericht.md](m7_bericht.md).
+
+**Erfüllt:** Dispersion auch in flachem Wasser, Froude-Krylov, lange Wellen (Tauchen → Amplitude, Stampfen → Steigung),
+Bewegungen gegen Capytaine auf 2 % des Höchstwerts, beschränkte Energie im unregelmäßigen Seegang, halber Zeitschritt
+ohne Änderung, WASM bitgleich mit nativ.
+
+**Nicht erfüllt: Zusatzwiderstand.** Die mittlere Bremskraft ist im besten Fall halb so groß wie nach Gerritsma und
+Beukelman, in kurzen und in langen Wellen noch kleiner. Kraftbilanz bei 12 m Welle, 0,1 m Amplitude, 5 kn:
+
+| Druckintegration | Strahlung | Beugung | Summe | Energiebilanz |
+|--:|--:|--:|--:|--:|
+| 296 N | −80 N | −75 N | 141 N | 299 N |
+
+Der Zusatzwiderstand ist eine Kraft zweiter Ordnung. Das Modell enthält davon nur zwei Teile: den Druck der ungestörten
+Welle am bewegten Rumpf und die Drehung der linearen Kräfte mit dem Boot. Es fehlt der Druck der vom Boot selbst
+erzeugten Wellen an der wechselnden Benetzung; den kennt lineare Theorie nicht als Kraft im Zeitbereich. In Wellen unter
+8 m bleibt deshalb fast nichts übrig (Deutung, nicht nachgerechnet). Der Vergleichswert ist selbst eine Näherung, und seine Dämpfung stammt aus
+derselben Rechnung ohne Fahrt; er ist keine Messung.
+
+Geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche statt zur Bootsachse wirken zu lassen. Das
+ergibt 108 N statt 299 N, ist also keine Verbesserung.
+
+**Folge:** Der Fahrtverlust im Seegang ist zu klein. Am Wind sind es 1 bis 5 %, bei 10 kn Wind und 1,5 m Welle wird das
+Boot sogar 3 % schneller. Für Törnplanung gelten deshalb weiter nur die Glattwasser-Polaren.
+
+### Annahmen in M7
+
+- Strahlung und Beugung am aufrechten, tief schwimmenden Rumpf ohne Fahrt. Krängung geht nur in die Druckintegration ein.
+- Flaches Wasser ändert Wellen und Druck, nicht aber Strahlung und Beugung (Zuordnung über die Wellenlänge).
+- Filterzeit 5 s, Ausblendung über 4,2 rad/s, cos²-Streuung und Übergang der Oberfläche (0,2 m Höhe je Sekunde)
+  sind Setzungen.
+- Steuermann ist der einfache Autopilot aus M3, Segel stehen fest. Mit zu viel Tuch läuft das Boot in den Sonnenschuss.
+- Keine Brecher, kein Wasser an Deck, kein Aufschlagen des Rumpfs.
+
 ## Befunde zur Referenz
 
 Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.
