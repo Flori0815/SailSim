@@ -1,4 +1,5 @@
 //! wasm-bindgen-Schicht, sonst nichts. Dateien lädt die aufrufende Seite.
+use sim_core::aero::strips::SailTrim;
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
 use sim_core::sim::{Component, Controls, Helm, Sim, SimState, Yacht, DEFAULT_DT, SNAPSHOT_FIELDS};
@@ -13,7 +14,8 @@ pub struct WasmSim {
 
 #[wasm_bindgen]
 impl WasmSim {
-    /// `stage`: 1 = GZ-Kurve, 2 = Rumpfnetz, 3 = dazu Kiel- und Ruderstreifen, 6 DOF
+    /// `stage`: 1 = GZ-Kurve, 2 = Rumpfnetz, 3 = dazu Kiel- und Ruderstreifen, 6 DOF,
+    /// 4 = dazu Segelstreifen
     #[allow(clippy::too_many_arguments)]
     #[wasm_bindgen(constructor)]
     pub fn new(
@@ -26,6 +28,7 @@ impl WasmSim {
         residuary: &str,
         keel_polar: &str,
         rudder_polar: &str,
+        sail_polar: &str,
         stage: u8,
     ) -> Result<WasmSim, String> {
         let tables = OrcTables::parse(main, jib, fcdmult, kheff, rrk, residuary)?;
@@ -34,6 +37,7 @@ impl WasmSim {
             1 => Yacht::new(boat, tables),
             2 => Yacht::with_mesh(boat, tables)?,
             3 => Yacht::with_strips(boat, tables, [keel_polar, rudder_polar], false)?,
+            4 => Yacht::with_strips(boat, tables, [keel_polar, rudder_polar], false)?.with_sails(sail_polar)?,
             _ => return Err(format!("Stufe {stage} gibt es nicht")),
         };
         Ok(Self { sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT), wind: LogWind::from_twa(0.0, 0.0) })
@@ -46,6 +50,14 @@ impl WasmSim {
 
     pub fn set_controls(&mut self, flat: f64, red: f64, course: f64) {
         self.sim.controls = Controls { flat, red, course, ..self.sim.controls };
+    }
+
+    /// Trimm der Segelstreifen, je Groß und Fock: Schot und Twist in rad, Wölbung in
+    /// Sehnenlängen
+    pub fn set_trim(&mut self, sheet: &[f64], twist: &[f64], camber: &[f64]) -> Result<(), String> {
+        let two = |v: &[f64]| <[f64; 2]>::try_from(v).map_err(|_| "je zwei Werte: Groß, Fock".to_string());
+        self.sim.controls.trim = SailTrim { sheet: two(sheet)?, twist: two(twist)?, camber: two(camber)? };
+        Ok(())
     }
 
     /// Autopilot auf den Kurs aus `set_controls`

@@ -1,4 +1,5 @@
 //! Massenmatrix um O, Coriolis-Terme, Zwangsbedingungen, RK4.
+use crate::aero::strips::{SailGamma, N_SAIL};
 use crate::foil::strips::{Gamma, N_STRIPS};
 use crate::math::*;
 use libm::log;
@@ -16,6 +17,10 @@ pub struct State {
     pub rudder: f64,
     /// Integralanteil des Autopiloten, rad
     pub pilot: f64,
+    /// Zirkulation der Segelstreifen, m²/s
+    pub sails: SailGamma,
+    /// Winkel am Unterliek, Groß und Fock, rad; positiv = nach Steuerbord
+    pub boom: [f64; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -26,6 +31,8 @@ pub struct Derivative {
     pub gamma: Gamma,
     pub rudder: f64,
     pub pilot: f64,
+    pub sails: SailGamma,
+    pub boom: [f64; 2],
 }
 
 impl State {
@@ -38,6 +45,8 @@ impl State {
             gamma: [0.0; N_STRIPS],
             rudder: 0.0,
             pilot: 0.0,
+            sails: [0.0; N_SAIL],
+            boom: [0.0; 2],
         }
     }
     fn advance(&self, k: f64, d: &Derivative) -> Self {
@@ -48,6 +57,8 @@ impl State {
             gamma: core::array::from_fn(|i| self.gamma[i] + k * d.gamma[i]),
             rudder: self.rudder + k * d.rudder,
             pilot: self.pilot + k * d.pilot,
+            sails: core::array::from_fn(|i| self.sails[i] + k * d.sails[i]),
+            boom: core::array::from_fn(|i| self.boom[i] + k * d.boom[i]),
         }
     }
 }

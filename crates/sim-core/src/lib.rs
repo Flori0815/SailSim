@@ -14,4 +14,5 @@ pub mod interp;
 pub mod math;
 pub mod sim;
 pub mod tables;
+pub mod trim;
 pub mod units;

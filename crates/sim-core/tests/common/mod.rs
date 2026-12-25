@@ -43,6 +43,11 @@ pub fn yacht_strips(fit_gz: bool) -> Yacht {
     Yacht::with_strips(boat(), tables(), [&foils[0], &foils[1]], fit_gz).unwrap()
 }
 
+/// Stufe M4: Segelstreifen auf Rumpfstufe `y`
+pub fn with_sails(y: Yacht) -> Yacht {
+    y.with_sails(&read("foils/sail.csv")).unwrap()
+}
+
 /// Zeilen einer Referenz-CSV (Kommentar und Kopfzeile übersprungen).
 pub fn csv(rel: &str) -> Vec<Vec<f64>> {
     read(rel)

@@ -1,4 +1,4 @@
-# Physik, Stand M3
+# Physik, Stand M4
 
 ## Koordinaten
 
@@ -63,6 +63,27 @@ Gegen Doppelzählung: Reibung und Seitenkraft der Anhänge im Rumpfmodell sind n
 Restwiderstand des Kiels bleibt. Das Munk-Moment nutzt nur die Zusatzmasse des Rumpfs.
 
 Ruderwinkel positiv = dreht nach Steuerbord. Der Autopilot (PID) hält die Bahn.
+
+## Segel als Streifen (M4)
+
+`aero/strips.rs`: je Segel 15 Streifen mit verzögerter Zirkulation wie beim Kiel. Der
+Nachlauf zeigt in Richtung des mittleren scheinbaren Winds, die Wasserfläche spiegelt. Fock
+und Groß beeinflussen sich über vollständige Hufeisenwirbel: Anstellwinkel aus der Störung
+bei ¾ Sehne, Kraft mit der Strömung bei ¼ Sehne.
+
+- **Trimm:** Schot (größter Baumwinkel), Twist, Wölbung je Segel; RED refft wie die Referenz.
+- **Baum:** eigener Zustand. Der Wind drückt ihn nach Lee, bis die Schot steht. Damit gibt es
+  bei Wende und Halse keine Umschaltung.
+- **Wölbung** schlägt mit dem Vorzeichen des Anstellwinkels um, dazwischen killt das Segel.
+- **Polaren:** `foils/sail.csv`, dahinter Viterna. Der Druckpunkt wandert nach XFOIL
+  und liegt bei 90° in der Mitte.
+- **Hinter dem Abriss** verhindert eine künstliche Viskosität, dass Nachbarstreifen
+  abwechselnd abkippen. Bei anliegender Strömung ist sie null.
+
+Wirbeleinfluss und Rigg werden einmal je Zeitschritt berechnet.
+
+`trim.rs`: stationärer Löser (Fahrt, Krängung, Abdrift) und Optimierer (Nelder-Mead) auf
+höchste Fahrt, mit der Hydrodynamik von M1.
 
 ## Was die Referenz nicht hat (nur transient wirksam)
 

@@ -13,3 +13,4 @@ pub const G: f64 = 9.81;
 pub const RHO_WATER: f64 = 1025.0;
 pub const MU_WATER: f64 = 0.00119;
 pub const RHO_AIR: f64 = 1.225;
+pub const MU_AIR: f64 = 1.81e-5;

@@ -1,5 +1,6 @@
 //! Zeitschritt und Kraftbilanz je Komponente.
 use crate::aero::orc::{Aero, AeroForces};
+use crate::aero::strips::{Rig, SailGamma, SailTrim, Sails, N_SAIL};
 use crate::boat::Boat;
 use crate::body::*;
 use crate::control::{autopilot, ideal_helm_yaw_rate};
@@ -60,15 +61,17 @@ pub enum Component {
     Keel,
     Rudder,
     StabilityFit,
+    Main,
+    Jib,
 }
 
-pub const N_COMP: usize = 17;
+pub const N_COMP: usize = 19;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
-pub const SNAPSHOT_FIELDS: [&str; 20] = [
+pub const SNAPSHOT_FIELDS: [&str; 22] = [
     "t", "x", "y", "z", "qw", "qx", "qy", "qz", "u", "v", "w", "p", "q", "r", "speed", "heel", "leeway", "awa", "aws",
-    "rudder",
+    "rudder", "boom", "jib",
 ];
 
 impl Component {
@@ -90,6 +93,8 @@ impl Component {
         Self::Keel,
         Self::Rudder,
         Self::StabilityFit,
+        Self::Main,
+        Self::Jib,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -110,6 +115,8 @@ impl Component {
             Self::Keel => "Kiel (Streifen)",
             Self::Rudder => "Ruder (Streifen)",
             Self::StabilityFit => "GZ-Korrektur auf Vorgabe",
+            Self::Main => "Groß (Streifen)",
+            Self::Jib => "Fock (Streifen)",
         }
     }
 }
@@ -154,6 +161,8 @@ pub struct Yacht {
     pub hull_added_mass: Mat6,
     /// Kiel und Ruder als Traglinie (M3)
     pub strips: Option<Strips>,
+    /// Segel als Traglinie (M4); `None` = ORC-Beiwerte
+    pub sails: Option<Sails>,
     /// GZ-Vorgabe minus GZ des Netzes über der Krängung, m. Nur zum Vergleich mit
     /// der Referenz, deren Rumpfform unbekannt ist.
     pub gz_fit: Option<Linear>,
@@ -180,9 +189,16 @@ impl Yacht {
             added_mass,
             hull_added_mass,
             strips: None,
+            sails: None,
             gz_fit: None,
             total_mass,
         }
+    }
+
+    /// Stufe M4: Segelstreifen statt ORC-Beiwerten, auf jeder Stufe des Rumpfs
+    pub fn with_sails(mut self, polar: &str) -> Result<Self, String> {
+        self.sails = Some(Sails::new(&self.boat, polar)?);
+        Ok(self)
     }
 
     /// Stufe M2: Druckintegration über das Rumpfnetz statt GZ-Kurve. Der
@@ -281,6 +297,12 @@ fn add_foil_mass(a: &mut Mat6, foil: &Foil, span: f64, x: f64, root: f64) {
     }
 }
 
+/// Luft gegenüber einem Körperpunkt, in Körperachsen
+fn air_flow<'a>(s: &'a State, t: f64, wind: &'a impl WindField) -> impl Fn(Vec3) -> Vec3 + 'a {
+    let (v, w) = split(&s.nu);
+    move |r| s.q.unrotate(wind.velocity(s.pos + s.q.rotate(r), t)) - v - w.cross(r)
+}
+
 pub type SimState = State;
 
 impl State {
@@ -305,13 +327,15 @@ pub struct Controls {
     pub flat: f64,
     /// Reffgrad: 2 = voll, 1 = kleinste Fock, darunter gerefftes Groß
     pub red: f64,
+    /// Trimm der Segelstreifen; `flat` wirkt dort nicht
+    pub trim: SailTrim,
     /// Sollkurs der Bahn durchs Wasser, rad
     pub course: f64,
 }
 
 impl Default for Controls {
     fn default() -> Self {
-        Self { helm: Helm::Course, flat: 1.0, red: 2.0, course: 0.0 }
+        Self { helm: Helm::Course, flat: 1.0, red: 2.0, trim: SailTrim::default(), course: 0.0 }
     }
 }
 
@@ -338,6 +362,8 @@ pub struct Output {
     pub gamma_rate: Gamma,
     pub rudder_rate: f64,
     pub pilot_rate: f64,
+    pub sail_rate: SailGamma,
+    pub boom_rate: [f64; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -380,15 +406,18 @@ impl Sim {
     }
 
     pub fn step(&mut self, water: &impl WaterSurface, wind: &impl WindField) {
+        let rig = self.rig(wind);
         let mut stage = 0;
         let next = rk4(&self.state, self.dt, |s| {
             let t = self.time + [0.0, 0.5, 0.5, 1.0][stage] * self.dt;
             stage += 1;
-            let o = self.evaluate(s, t, water, wind);
+            let o = self.evaluate(s, t, water, wind, rig.as_ref());
             let mut d = s.derivative(o.accel);
             d.gamma = o.gamma_rate;
             d.rudder = o.rudder_rate;
             d.pilot = o.pilot_rate;
+            d.sails = o.sail_rate;
+            d.boom = o.boom_rate;
             d
         });
         self.state = next;
@@ -396,7 +425,36 @@ impl Sim {
     }
 
     pub fn output(&self, water: &impl WaterSurface, wind: &impl WindField) -> Output {
-        self.evaluate(&self.state, self.time, water, wind)
+        self.output_with(water, wind, self.rig(wind).as_ref())
+    }
+
+    /// Wie `output` mit schon berechnetem Rigg
+    pub fn output_with(&self, water: &impl WaterSurface, wind: &impl WindField, rig: Option<&Rig>) -> Output {
+        self.evaluate(&self.state, self.time, water, wind, rig)
+    }
+
+    /// Rigg und Wirbeleinfluss zum jetzigen Zustand
+    pub fn rig(&self, wind: &impl WindField) -> Option<Rig> {
+        let (s, c) = (&self.state, &self.controls);
+        Some(self.yacht.sails.as_ref()?.rig(c.red, &s.boom, &c.trim, air_flow(s, self.time, wind)))
+    }
+
+    /// Stationäre Zirkulation der Segel zum jetzigen Zustand
+    pub fn settle_sails(&mut self, rig: &Rig, wind: &impl WindField) -> Option<()> {
+        let (t, c) = (self.time, &self.controls);
+        let mut gamma = self.state.sails;
+        let s = &self.state;
+        self.yacht.sails.as_ref()?.settle(rig, &mut gamma, &s.boom, &c.trim, air_flow(s, t, wind))?;
+        self.state.sails = gamma;
+        Some(())
+    }
+
+    /// Setzt die Bäume in die Lage, die Wind und Schot vorgeben
+    pub fn rest_booms(&mut self, wind: &impl WindField) {
+        if let Some(sails) = &self.yacht.sails {
+            let c = &self.controls;
+            self.state.boom = sails.boom_rest(c.red, &c.trim, air_flow(&self.state, self.time, wind));
+        }
     }
 
     /// Rechnet, bis alle Beschleunigungen und Rollgeschwindigkeit verschwinden.
@@ -424,14 +482,21 @@ impl Sim {
         let (s, o) = (&self.state, self.output(water, wind));
         let mut v = vec![self.time, s.pos.x, s.pos.y, s.pos.z, s.q.w, s.q.v.x, s.q.v.y, s.q.v.z];
         v.extend(s.nu);
-        v.extend([o.speed, o.heel, o.leeway, o.aero.awa, o.aero.aws, s.rudder]);
+        v.extend([o.speed, o.heel, o.leeway, o.aero.awa, o.aero.aws, s.rudder, s.boom[0], s.boom[1]]);
         for l in &o.track_loads {
             v.extend([l[0], l[1], l[3]]);
         }
         v
     }
 
-    fn evaluate(&self, s: &State, t: f64, water: &impl WaterSurface, wind: &impl WindField) -> Output {
+    fn evaluate(
+        &self,
+        s: &State,
+        t: f64,
+        water: &impl WaterSurface,
+        wind: &impl WindField,
+        rig: Option<&Rig>,
+    ) -> Output {
         let y = &self.yacht;
         let (v_body, w_body) = split(&s.nu);
         let (roll, _, yaw) = s.q.to_euler();
@@ -552,6 +617,15 @@ impl Sim {
             loads[Component::Rudder as usize] = l.load[1];
             gamma_rate = l.gamma_rate;
         }
+        let (mut sail_rate, mut boom_rate) = ([0.0; N_SAIL], [0.0; 2]);
+        if let (Some(sails), Some(rig)) = (&y.sails, rig) {
+            let c = &self.controls;
+            let l = sails.evaluate(rig, &s.sails, &s.boom, &c.trim, air_flow(s, t, wind), 4.0 * self.dt);
+            loads[Component::Sails as usize] = [0.0; 6];
+            loads[Component::Main as usize] = l.load[0];
+            loads[Component::Jib as usize] = l.load[1];
+            (sail_rate, boom_rate) = (l.gamma_rate, l.boom_rate);
+        }
         if let (Some(fit), Some(f)) = (&y.gz_fit, &y.floating) {
             let deg = (roll.abs() / DEG).min(60.0);
             let m = f.mass * G * fit.eval(deg);
@@ -608,6 +682,8 @@ impl Sim {
             gamma_rate,
             rudder_rate,
             pilot_rate,
+            sail_rate,
+            boom_rate,
         }
     }
 }

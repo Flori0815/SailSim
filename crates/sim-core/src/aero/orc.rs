@@ -21,9 +21,9 @@ pub struct Aero {
 /// Segelgeometrie bei gegebenem RED, AeroMod._measure_sails
 #[derive(Clone, Copy, Debug)]
 pub struct SailPlan {
-    main_area: f64,
+    pub main_area: f64,
     main_vce: f64,
-    jib_area: f64,
+    pub jib_area: f64,
     jib_vce: f64,
     fractionality: f64,
     overlap: f64,

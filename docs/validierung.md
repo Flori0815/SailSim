@@ -1,7 +1,7 @@
 # Validierung
 
-Zahlen: [m1_bericht.md](m1_bericht.md), [m2_bericht.md](m2_bericht.md) und
-[m3_bericht.md](m3_bericht.md). Ein VPP ist ein Modell,
+Zahlen: [m1_bericht.md](m1_bericht.md), [m2_bericht.md](m2_bericht.md),
+[m3_bericht.md](m3_bericht.md) und [m4_bericht.md](m4_bericht.md). Ein VPP ist ein Modell,
 keine Messung. M1 zeigt, dass Kern und Formeln richtig **umgesetzt** sind, nicht
 dass sie die Wirklichkeit treffen.
 
@@ -111,6 +111,66 @@ Kielprofil NACA 0020 und Ruder NACA 0010 folgen den Dickenverhältnissen der Ref
 Die Manövertests fanden zwei Fehler aus M1: Segelbeiwerte bei negativem
 scheinbarem Windwinkel und das Vorzeichen im Krängungsfaktor des induzierten
 Widerstands. Gleichgewichte waren nicht betroffen.
+
+## M4: Kriterium nicht an allen Punkten erfüllt
+
+Verlangt sind 5 % Fahrt und 3° Krängung. Tauscht man nur die Segel gegen die
+Referenz, sind es 9 von 24 Punkten, mit gesperrtem Gieren 10, mit allen Freiheitsgraden 5.
+
+**Hart am Wind passen die Segel.** Bei TWA 40 und 52 weicht die Fahrt höchstens 2,5 %
+ab, Auftrieb und Gleitzahl liegen nahe an ORC. 10/52 verfehlt nur die Krängung (3,4°).
+
+**Raumer wird das Modell zu schnell (bis 26 %).** Die Streifen erreichen CL·A bis
+182 m², ORC höchstens 139, ab TWA 110 bei zugleich kleinerem Widerstand. Der Optimierer geht dort an die Grenzen für
+Wölbung und Twist, nutzt also den höchsten Auftrieb der 2D-Polare aus. Wahrscheinliche Gründe, nicht
+einzeln nachgewiesen:
+
+- XFOIL rechnet ein 5 % dickes Profil mit runder Nase. Eine Haut löst an der scharfen
+  Vorderkante früher ab.
+- Es fehlen Mast und Rigg vor und neben den Segeln.
+- Die Abdeckung der Fock durch den abgelösten Nachlauf des Groß fehlt.
+- ORC-Beiwerte beschreiben ganze Segel mit Rigg und enthalten solche Verluste.
+
+Ein Abschlag auf den Höchstauftrieb brächte die Punkte in die Grenzen, wäre aber eine Kalibrierung.
+Plan 9 lässt sie gegen ORC ausdrücklich zu. Sie ist hier **nicht** vorgenommen.
+
+**Mit freiem Gieren steigt der Ruderdruck.** Bei 6/40 sind es 8,5°, bei 20/40 18°. Die Fock
+trägt hart am Wind den größeren Teil, der Druckpunkt liegt also weiter vorn, als `sail_x` in M3 annahm.
+Der Optimierer kennt das Giergleichgewicht nicht und flacht das Groß bei viel Wind ab, was
+die Leegierigkeit verstärkt. Dazu kommt die unbekannte Lage von Mast und Kiel.
+
+**20/110 bleibt nicht auf Kurs** (kein Gleichgewicht mit freiem Gieren), wie 20/90 in M3.
+
+**Mehrere Gleichgewichte.** An der Abrisskante hängt das Ergebnis vom Weg ab: 6/135 läuft in der
+Zeitsimulation auf +6 % statt +26 % ein. 14/135 ist stationär nur vom Nachbarfall aus erreichbar.
+
+### Nachträgliche Entscheidung: Unterliek der Fock
+
+Zuerst rechnete das Modell mit freiem Spalt zwischen Fock und Wasser und war hart am
+Wind 4 bis 10 % zu langsam. Dort steht aber der Rumpf. Wie bei Flügel und Rumpf
+läuft die Zirkulation jetzt bis zur Wasserfläche durch. Das ist
+physikalisch begründet, die Entscheidung fiel aber **nach** dem ersten Vergleich.
+Der Bericht zeigt beide Varianten, `Sails::sealed` schaltet um.
+
+### Annahmen in M4
+
+| Größe | Wert | Wirkung |
+|---|---|---|
+| Lage des Masts | aus `sail_x`: Flächenschwerpunkt der Segel dort | **Gleichgewicht**, Ruderdruck |
+| Größte Wölbungstiefe | bei 40 % der Sehne | **Gleichgewicht** |
+| Grenzen Trimm | Wölbung Groß 4–14 %, Fock 4–16 %, Twist bis 30°, Fock ab 8° | **Gleichgewicht**, raumschots |
+| Killen | Auftrieb unter 4° Anstellwinkel ausgeblendet | Gleichgewicht, falls ein Streifen dort steht |
+| Baum | folgt dem Wind in 0,3 s, ohne Trägheit | nur Manöver |
+| Fock wechselt wie eine Selbstwendefock | | nur Manöver |
+
+### Geprüft
+
+- Optimierer: findet mit ORC-Beiwerten alle 24 Fahrten der Referenz auf 0,05 % und bei
+  20/40 das bekannte bessere Optimum.
+- Induzierter Widerstand beider Segel zusammen gegen die Trefftz-Ebene auf 5 %.
+- Segelflächen gegen die Formeln der Referenz auf 1 %.
+- Wende und Halse: kein Sprung in den Beschleunigungen (halber Zeitschritt
+  verkleinert die Änderung je Schritt), gespiegelt gleich.
 
 ## Befunde zur Referenz
 

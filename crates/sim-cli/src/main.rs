@@ -1,4 +1,6 @@
 //! Kommandozeile: Zeitreihen und Validierungsbericht. Aus dem Repo-Wurzelverzeichnis starten.
+mod m4;
+
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
 use sim_core::hull::floating::Floating;
@@ -16,8 +18,10 @@ const USAGE: &str = "\
 sailsim report [datei.md]                      Vergleich aller 24 Punkte mit Python-VPP
 sailsim report-m2 [datei.md]                   Rumpfnetz: Schwimmlage, GZ, Empfindlichkeit, Polare
 sailsim report-m3 [datei.md]                   Streifen, 6 DOF: Polare, Rollen, Drehkreis, Wende
-sailsim series[-netz|-6dof] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
-sailsim balance[-netz|-6dof] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
+sailsim trim-m4                                Trimm der Segelstreifen optimieren, schreibt validation/m4_trim.csv
+sailsim report-m4 [datei.md]                   Segelstreifen: Polare, Kräfte gegen ORC, Wende, Halse
+sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
+sailsim balance[-netz|-6dof|-segel] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
 TWS in Knoten (0,5144 m/s wie in der Referenz), TWA in Grad, positiv = Wind von Steuerbord.";
 
 fn read(path: &str) -> Res<String> {
@@ -44,10 +48,13 @@ fn tables() -> Res<OrcTables> {
     )?)
 }
 
-/// Endung "-netz": Rumpfnetz (M2), "-6dof": dazu Streifen (M3), sonst GZ-Kurve (M1)
+/// Endung "-netz": Rumpfnetz (M2), "-6dof": dazu Streifen (M3), "-segel": dazu Segelstreifen
+/// (M4) im Grundtrimm, sonst GZ-Kurve (M1)
 fn stage(cmd: &str) -> Res<Yacht> {
     if cmd.ends_with("-netz") {
         Ok(Yacht::with_mesh(boat()?, tables()?)?)
+    } else if cmd.ends_with("-segel") {
+        m4::full(false)
     } else if cmd.ends_with("-6dof") {
         strips(false, |_| {})
     } else {
@@ -516,7 +523,9 @@ fn main() -> Res<()> {
         }
         Some("report-m2") => report_m2(args.get(1))?,
         Some("report-m3") => report_m3(args.get(1))?,
-        Some(cmd @ ("series" | "series-netz" | "series-6dof")) => {
+        Some("trim-m4") => m4::trims()?,
+        Some("report-m4") => m4::report(args.get(1))?,
+        Some(cmd @ ("series" | "series-netz" | "series-6dof" | "series-segel")) => {
             let a = nums(5)?;
             let (mut sim, wind) = start(&stage(cmd)?, a[0], a[1], a[2], a[3]);
             let comps = Component::ALL.iter().flat_map(|c| ["Fx", "Fy", "Mx"].map(|k| format!("{c:?}_{k}")));
@@ -530,7 +539,7 @@ fn main() -> Res<()> {
                 println!("{}", row.join(","));
             }
         }
-        Some(cmd @ ("balance" | "balance-netz" | "balance-6dof")) => {
+        Some(cmd @ ("balance" | "balance-netz" | "balance-6dof" | "balance-segel")) => {
             let a = nums(4)?;
             let (mut sim, wind) = start(&stage(cmd)?, a[0], a[1], a[2], a[3]);
             let e = sim.settle(&FlatWater, &wind, 1200.0).ok_or("kein Gleichgewicht in 1200 s")?;

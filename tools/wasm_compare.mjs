@@ -11,13 +11,13 @@ const read = (p) => readFileSync(p, "utf8");
 const orc = ["main.dat", "jib.dat", "fcdmult.dat", "kheff.dat", "rrk.dat", "ORCi_Drag_Surfaces.csv"];
 
 let worst = 0;
-for (const [tws, twa, flat, red, stage] of [[14, 52, 0.8, 2, 1], [20, -90, 0.87, 0.8, 1], [10, 52, 0.95, 2, 2], [10, 52, 0.95, 2, 3]]) {
-  const csv = execFileSync("target/release/sailsim", [{ 1: "series", 2: "series-netz", 3: "series-6dof" }[stage], tws, twa, flat, red, SECONDS].map(String), {
+for (const [tws, twa, flat, red, stage] of [[14, 52, 0.8, 2, 1], [20, -90, 0.87, 0.8, 1], [10, 52, 0.95, 2, 2], [10, 52, 0.95, 2, 3], [10, 60, 1, 2, 4]]) {
+  const csv = execFileSync("target/release/sailsim", [{ 1: "series", 2: "series-netz", 3: "series-6dof", 4: "series-segel" }[stage], tws, twa, flat, red, SECONDS].map(String), {
     encoding: "utf8", maxBuffer: 1 << 28,
   });
   const native = csv.trim().split("\n").slice(1).map((l) => l.split(",").map(Number));
   const sim = new WasmSim(read("boats/yd41.toml"), ...orc.map((f) => read(`data/orc/${f}`)),
-    read("foils/naca0020.csv"), read("foils/naca0010.csv"), stage);
+    read("foils/naca0020.csv"), read("foils/naca0010.csv"), read("foils/sail.csv"), stage);
   sim.set_wind(tws * 0.5144, twa * (Math.PI / 180));
   sim.set_controls(flat, red, 0);
   if (native.length !== SECONDS * 10) throw new Error(`nur ${native.length} Zeilen`);

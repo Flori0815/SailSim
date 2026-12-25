@@ -4,7 +4,8 @@
 Stand: **M1** gegen Python-VPP verifiziert (YD-41, Groß + Fock). **M2** (Rumpfnetz)
 läuft, das GZ-Kriterium ist aber noch nicht erfüllt, siehe docs/validierung.md.
 **M3** (Kiel und Ruder als Streifen, 6 DOF, Autopilot) läuft; 19 von 24 Punkten erfüllen
-das Kriterium. Noch nicht enthalten: Segelstreifen, Seegang, Oberfläche.
+das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind, ist raumschots
+aber bis 26 % zu schnell. Noch nicht enthalten: Seegang, Oberfläche.
 
 ```bash
 scripts/fetch_orc.sh                 # ORC-Tabellen laden (nicht im Repo, siehe THIRD_PARTY.md)
@@ -12,12 +13,15 @@ cargo test --workspace
 cargo run --release -p sim-cli -- report                    # Vergleich aller 24 Punkte
 cargo run --release -p sim-cli -- report-m2                 # Rumpfnetz: Schwimmlage, GZ, Polare
 cargo run --release -p sim-cli -- report-m3                 # 6 DOF: Polare, Rollen, Drehkreis, Wende
+cargo run --release -p sim-cli -- trim-m4                   # Segeltrimm optimieren (1 min)
+cargo run --release -p sim-cli -- report-m4                 # Segelstreifen: Polare, Wende, Halse
 cargo run --release -p sim-cli -- balance 14 52 0.80 2      # Kraftbilanz: TWS TWA flat RED
 cargo run --release -p sim-cli -- series 14 52 0.80 2 120   # Zeitreihe als CSV
 ```
 
 `balance-netz` und `series-netz` rechnen mit Rumpfnetz statt GZ-Kurve,
-`balance-6dof` und `series-6dof` zusätzlich mit Kiel- und Ruderstreifen.
+`balance-6dof` und `series-6dof` zusätzlich mit Kiel- und Ruderstreifen,
+`balance-segel` und `series-segel` auch mit Segelstreifen im Grundtrimm.
 
 WASM bauen und gegen die native Zeitreihe prüfen:
 
@@ -37,5 +41,6 @@ python validation/generate_reference.py
 - [docs/m1_bericht.md](docs/m1_bericht.md): Vergleichsbericht, automatisch erzeugt
 - [docs/m2_bericht.md](docs/m2_bericht.md): Rumpfnetz, GZ, Empfindlichkeit
 - [docs/m3_bericht.md](docs/m3_bericht.md): 6 DOF, Ruderdruck, Manöver
+- [docs/m4_bericht.md](docs/m4_bericht.md): Segelstreifen gegen ORC, Wende, Halse
 - [docs/validierung.md](docs/validierung.md): Befunde und Setzungen
 - [docs/physik.md](docs/physik.md): Gleichungen und Vorzeichen

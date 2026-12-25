@@ -136,7 +136,7 @@ impl Strips {
 
 /// Abwind eines Hufeisenwirbels der Stärke 1 (Biot-Savart) an der Höhe `z`, um `d`
 /// hinter dem gebundenen Wirbel, der von `z1` bis `z2` reicht.
-fn horseshoe(d: f64, z: f64, z1: f64, z2: f64, core: f64) -> f64 {
+pub(crate) fn horseshoe(d: f64, z: f64, z1: f64, z2: f64, core: f64) -> f64 {
     let inv = |h: f64| h / (h * h + core * core);
     let (h1, h2) = (z - z1, z2 - z);
     let r = |h: f64| (d * d + h * h + core * core).sqrt();
