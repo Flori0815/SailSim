@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SailSim</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M8 1v10H2zM9 4l5 7H9zM1 12h14l-2 3H3z' fill='%2314304a'/></svg>" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <section id="view" aria-label="3D-Ansicht">
+        <canvas id="scene"></canvas>
+        <dl id="gauges"></dl>
+        <div id="cameras" role="group" aria-label="Blick auf das Boot"></div>
+        <p id="notice" role="status">Lade Rechenkern und Segeltabellen …</p>
+      </section>
+      <aside id="controls" aria-label="Regler"></aside>
+      <section id="forces" aria-labelledby="forces-title">
+        <header>
+          <h2 id="forces-title">Kräfte je Komponente</h2>
+          <div id="measure" role="group" aria-label="Größe"></div>
+        </header>
+        <p id="measure-hint"></p>
+        <table>
+          <thead class="sr">
+            <tr><th>Mitrechnen</th><th>Komponente</th><th>Balken</th><th id="unit">N</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

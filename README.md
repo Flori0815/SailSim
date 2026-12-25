@@ -5,7 +5,7 @@ Stand: **M1** gegen Python-VPP verifiziert (YD-41, Groß + Fock). **M2** (Rumpfn
 läuft, das GZ-Kriterium ist aber noch nicht erfüllt, siehe docs/validierung.md.
 **M3** (Kiel und Ruder als Streifen, 6 DOF, Autopilot) läuft; 19 von 24 Punkten erfüllen
 das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind, ist raumschots
-aber bis 26 % zu schnell. Noch nicht enthalten: Seegang, Oberfläche.
+aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft. Noch nicht enthalten: Seegang.
 
 ```bash
 scripts/fetch_orc.sh                 # ORC-Tabellen laden (nicht im Repo, siehe THIRD_PARTY.md)
@@ -30,6 +30,17 @@ rustup target add wasm32-unknown-unknown
 scripts/build_wasm.sh
 cargo build --release -p sim-cli && node tools/wasm_compare.mjs
 ```
+
+Oberfläche starten (nach `build_wasm.sh`):
+
+```bash
+cd web && npm ci
+npm run dev                          # http://localhost:5173
+npm run build && npm test            # Prüfung im Browser, braucht Playwright und das native Programm
+```
+
+Die ORC-Tabellen sind nicht im Build. Die Seite lädt sie beim Start von der Quelle
+auf GitHub, lokal aus `data/orc/`.
 
 Referenzwerte neu erzeugen:
 

@@ -1,0 +1,106 @@
+:root {
+  color-scheme: light;
+  --ink: #14304a;
+  --soft: #4d6476;
+  --line: #cfdbe0;
+  --paper: #ffffff;
+  --ground: #eef4f6;
+  --wind: #b0227d;
+  --plus: #257de0;
+  --minus: #ec4647;
+  font: 15px/1.4 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--ground);
+}
+* { box-sizing: border-box; }
+body, h2, h3, p, dl, dd, fieldset { margin: 0; }
+h2 { font-size: 1rem; }
+button, input { font: inherit; color: inherit; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+main {
+  display: grid;
+  height: 100dvh;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 330px;
+  grid-template-areas: "view controls" "forces controls";
+}
+#view { grid-area: view; position: relative; min-height: 0; overflow: hidden; }
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+#gauges {
+  position: absolute; top: 12px; left: 12px; display: grid; gap: 2px 18px;
+  grid-template-columns: repeat(8, auto); padding: 6px 14px;
+  background: rgb(255 255 255 / 0.88); border-radius: 8px; pointer-events: none;
+}
+#gauges div { min-width: 4.4em; }
+#gauges dt { font-size: 0.8rem; color: var(--soft); }
+#gauges dd { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#gauges small { font-size: 0.8rem; font-weight: 400; color: var(--soft); }
+#cameras { position: absolute; left: 12px; bottom: 12px; }
+#notice {
+  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: calc(100% - 24px);
+  padding: 8px 14px; background: var(--ink); color: #fff; border-radius: 8px;
+}
+#notice:empty { display: none; }
+
+.group, #measure, #cameras { display: inline-flex; border-radius: 6px; background: var(--paper); border: 1px solid #8ba0ad; overflow: hidden; }
+.group button, #measure button, #cameras button { border: 0; border-left: 1px solid var(--line); }
+.group button:first-child, #measure button:first-child, #cameras button:first-child { border-left: 0; }
+button {
+  min-height: 34px; padding: 4px 11px; cursor: pointer; border-radius: 6px;
+  background: var(--paper); border: 1px solid #8ba0ad;
+}
+.group button, #measure button, #cameras button { border-radius: 0; }
+button:hover { background: #e2ecf0; }
+button[aria-pressed="true"], button[aria-pressed="true"]:hover { background: var(--ink); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+:focus-visible { outline: 3px solid #257de0; outline-offset: -3px; }
+
+#controls { grid-area: controls; overflow-y: auto; padding: 4px 18px 18px; background: var(--paper); border-left: 1px solid var(--line); }
+fieldset { border: 0; border-bottom: 1px solid var(--line); padding: 14px 0; min-width: 0; }
+fieldset:last-child { border-bottom: 0; }
+legend { float: left; width: 100%; font-weight: 600; padding: 0; margin-bottom: 8px; }
+legend + * { clear: both; }
+.slider { display: grid; grid-template-columns: 1fr auto; margin-top: 8px; }
+.slider input { grid-column: 1 / -1; width: 100%; height: 26px; margin: 0; accent-color: var(--ink); }
+.slider output { font-variant-numeric: tabular-nums; font-weight: 600; }
+.wind input { accent-color: var(--wind); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.check input { width: 18px; height: 18px; accent-color: var(--ink); }
+.hint { font-size: 0.85rem; color: var(--soft); margin-top: 6px; }
+[hidden] { display: none !important; }
+
+#forces { grid-area: forces; padding: 10px 18px 12px; background: var(--paper); border-top: 1px solid var(--line); max-height: 44dvh; overflow-y: auto; }
+#forces header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#measure-hint { font-size: 0.85rem; color: var(--soft); margin: 4px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 0.875rem; position: relative; }
+td, tbody th { padding: 0; height: 24px; text-align: left; font-weight: 400; }
+td:first-child { width: 28px; }
+td input { width: 16px; height: 16px; margin: 0; display: block; accent-color: var(--ink); }
+tbody th { width: 14.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+tbody th label { cursor: pointer; }
+.bar { position: relative; height: 14px; }
+.bar::before { content: ""; position: absolute; left: 50%; top: -5px; bottom: -5px; border-left: 1px solid #8ba0ad; }
+.bar i { position: absolute; top: 0; bottom: 0; }
+.bar .plus { left: 50%; background: var(--plus); border-radius: 0 4px 4px 0; }
+.bar .minus { right: 50%; background: var(--minus); border-radius: 4px 0 0 4px; }
+td:last-child { width: 6em; text-align: right; font-variant-numeric: tabular-nums; }
+tr.off th, tr.off td:last-child { color: var(--soft); text-decoration: line-through; }
+tr.off .bar i { opacity: 0.3; }
+tr.sum th, tr.sum td { font-weight: 600; border-top: 1px solid var(--line); }
+
+@media (max-width: 900px) {
+  main { display: block; height: auto; }
+  #view { height: 62dvh; }
+  #controls { border-left: 0; overflow: visible; }
+  #forces { max-height: none; }
+  #gauges { grid-template-columns: repeat(4, auto); left: 8px; right: 8px; top: 8px; padding: 6px 10px; gap: 0 8px; }
+  #gauges div { min-width: 0; }
+  #gauges dd { font-size: 1.05rem; }
+  tbody th { width: 11.5em; max-width: 42vw; }
+  td:last-child { width: 4.8em; }
+  button { min-height: 42px; }
+  .slider input { height: 36px; }
+  td, tbody th { height: 34px; }
+}

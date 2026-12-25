@@ -69,9 +69,9 @@ pub const N_COMP: usize = 19;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
-pub const SNAPSHOT_FIELDS: [&str; 22] = [
+pub const SNAPSHOT_FIELDS: [&str; 23] = [
     "t", "x", "y", "z", "qw", "qx", "qy", "qz", "u", "v", "w", "p", "q", "r", "speed", "heel", "leeway", "awa", "aws",
-    "rudder", "boom", "jib",
+    "rudder", "boom", "jib", "lee",
 ];
 
 impl Component {
@@ -343,6 +343,8 @@ impl Default for Controls {
 pub struct Output {
     /// Fahrt durchs Wasser, m/s
     pub speed: f64,
+    /// Leeseite: +1 = Steuerbord, −1 = Backbord
+    pub lee: f64,
     /// Krängung, positiv nach Lee
     pub heel: f64,
     /// Abdrift, positiv nach Lee
@@ -449,6 +451,13 @@ impl Sim {
         Some(())
     }
 
+    /// Lage der Segelstreifen für die Anzeige, siehe `Sails::shape`
+    pub fn sail_shape(&self, wind: &impl WindField) -> Vec<[f64; 5]> {
+        let (s, c) = (&self.state, &self.controls);
+        let Some(sails) = &self.yacht.sails else { return vec![] };
+        sails.shape(c.red, &s.sails, &s.boom, &c.trim, air_flow(s, self.time, wind))
+    }
+
     /// Setzt die Bäume in die Lage, die Wind und Schot vorgeben
     pub fn rest_booms(&mut self, wind: &impl WindField) {
         if let Some(sails) = &self.yacht.sails {
@@ -482,7 +491,7 @@ impl Sim {
         let (s, o) = (&self.state, self.output(water, wind));
         let mut v = vec![self.time, s.pos.x, s.pos.y, s.pos.z, s.q.w, s.q.v.x, s.q.v.y, s.q.v.z];
         v.extend(s.nu);
-        v.extend([o.speed, o.heel, o.leeway, o.aero.awa, o.aero.aws, s.rudder, s.boom[0], s.boom[1]]);
+        v.extend([o.speed, o.heel, o.leeway, o.aero.awa, o.aero.aws, s.rudder, s.boom[0], s.boom[1], o.lee]);
         for l in &o.track_loads {
             v.extend([l[0], l[1], l[3]]);
         }
@@ -671,6 +680,7 @@ impl Sim {
 
         Output {
             speed,
+            lee,
             heel,
             leeway,
             aero,

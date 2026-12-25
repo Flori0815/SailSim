@@ -3,6 +3,8 @@
 /data/
 /third_party/
 /tools/pkg/
+/web/src/pkg/
+/web/dist/
 node_modules/
 .venv/
 __pycache__/

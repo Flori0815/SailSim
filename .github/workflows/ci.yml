@@ -62,3 +62,11 @@ jobs:
       - run: scripts/build_wasm.sh
       - run: cargo build --release -p sim-cli
       - run: node tools/wasm_compare.mjs
+      - name: Oberfläche im Browser
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          npm test

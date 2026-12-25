@@ -172,6 +172,28 @@ Der Bericht zeigt beide Varianten, `Sails::sealed` schaltet um.
 - Wende und Halse: kein Sprung in den Beschleunigungen (halber Zeitschritt
   verkleinert die Änderung je Schritt), gespiegelt gleich.
 
+## M5: Oberfläche
+
+Verlangt ist 10-fache Echtzeit im Desktop-Browser und 3-fache auf dem Handy.
+
+- **Desktop:** rund 20-fach in Chromium ohne Bildschirm auf einem Cloud-Rechner.
+- **Handy: nicht gemessen.** Der Knopf „Rechenleistung messen“ zeigt den Wert auf dem Gerät.
+
+Die Seite rechnet mit 10 ms Schritt, die native Vorgabe ist 5 ms. Bei Wende und Halse
+unterscheidet sich die kleinste Fahrt zwischen beiden um weniger als 0,5 %
+(`sail_maneuvers.rs`). Mit 5 ms erreicht die Seite im selben Test knapp 10-fach.
+
+`web/test/smoke.mjs` vergleicht Fahrt und Krängung der Seite mit der nativen Rechnung und
+fährt Wende, Halse und Handruder.
+
+**Trimmhilfe:** interpoliert `validation/m4_trim.csv`. Setzungen: über 135° öffnen die
+Schoten linear bis 85° bei 165°, bei der Halse werden sie auf 10° dichtgeholt. Das Reffen bleibt Handarbeit.
+Zwischen den Stützpunkten ist der Trimm nicht optimal.
+
+**Darstellung:** Rumpf, Kiel und Ruder sind das Rechennetz, die Segel die gerechneten
+Streifen mit Twist und Wölbung. Raumschots zeigt die Seite die zu hohen
+Fahrten aus M4.
+
 ## Befunde zur Referenz
 
 Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.

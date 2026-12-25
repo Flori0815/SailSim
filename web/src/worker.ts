@@ -1,0 +1,164 @@
+/** Physik mit festem Zeitschritt. Rechnet unabhängig von der Bildrate. */
+import boat from "../../boats/yd41.toml?raw";
+import keel from "../../foils/naca0020.csv?raw";
+import rudder from "../../foils/naca0010.csv?raw";
+import sail from "../../foils/sail.csv?raw";
+import init, { WasmSim } from "./pkg/sim_wasm";
+import wasmUrl from "./pkg/sim_wasm_bg.wasm?url";
+import { DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker } from "./protocol";
+import { assist } from "./trim";
+
+/** 10 ms: der Halbierungstest (docs/validierung.md) zeigt, dass das reicht */
+const DT = 0.01;
+const TICK_MS = 16;
+/** Rechenzeit je Takt; was nicht hineinpasst, verfällt und die Zeitraffung sinkt */
+const BUDGET_MS = 30;
+const START_SPEED = 2.5;
+
+// Die Tabellen liegen nicht im Repo (Rechte unklar), sondern kommen von ihrer Quelle.
+const ORC_FILES = ["orc/main.dat", "orc/jib.dat", "fcdmult.dat", "kheff.dat", "rrk.dat", "ORCi_Drag_Surfaces.csv"];
+const ORC_SOURCE =
+  "https://raw.githubusercontent.com/marinlauber/Python-VPP/9b9fe8f3f63d902a1df207691109e42932d0a9bb/src/python_vpp/dat/";
+
+const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, { transfer });
+
+let sim: WasmSim;
+let controls: Controls | undefined;
+let index: Record<string, number> = {};
+let rate = 1;
+let owed = 0;
+let last = 0;
+const BENCH: Controls = {
+  helm: "auto",
+  course: 310,
+  rudder: 0,
+  assist: true,
+  sheet: [5, 11],
+  twist: [12, 15],
+  camber: [12, 12],
+  red: 2,
+  tws: 10,
+  twd: 0,
+};
+const spent: { real: number; sim: number }[] = [];
+
+async function orcFile(path: string): Promise<string> {
+  if (import.meta.env.DEV || self.location.hostname === "localhost") {
+    const local = await fetch(`/orc/${path.split("/").pop()}`).catch(() => undefined);
+    if (local?.ok) return local.text();
+  }
+  const r = await fetch(ORC_SOURCE + path);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.text();
+}
+
+function create(orc: string[]): WasmSim {
+  const [a, b, c, d, e, f] = orc;
+  const s = new WasmSim(boat, a, b, c, d, e, f, keel, rudder, sail, 4);
+  s.set_dt(DT);
+  return s;
+}
+
+/** Überträgt die Regler; der Trimm folgt auf Wunsch dem wahren Windwinkel */
+function steer(s: WasmSim, c: Controls) {
+  s.set_wind(c.tws * KNOT, c.twd * DEG);
+  s.set_controls(1, c.red, c.course * DEG);
+  if (c.helm === "auto") s.helm_course();
+  else s.helm_rudder(c.rudder * DEG);
+  if (c.assist) {
+    const snap = s.snapshot();
+    const track = Math.atan2(2 * (snap[4] * snap[7] + snap[5] * snap[6]), 1 - 2 * (snap[6] ** 2 + snap[7] ** 2)) / DEG;
+    const drift = (snap[index.lee] * snap[index.leeway]) / DEG;
+    Object.assign(c, assist(c.tws, wrap(c.twd - track - drift), snap[index.boom] / DEG));
+  }
+  const rad = (v: [number, number]) => new Float64Array(v.map((x) => x * DEG));
+  s.set_trim(rad(c.sheet), rad(c.twist), new Float64Array(c.camber.map((x) => x / 100)));
+}
+
+function reset() {
+  if (!controls) return;
+  steer(sim, controls);
+  sim.reset(controls.course * DEG, START_SPEED);
+  owed = 0;
+}
+
+function tick() {
+  const now = performance.now();
+  const real = Math.min(now - last, 200) / 1000;
+  last = now;
+  if (!controls) return;
+  owed += real * rate;
+  let done = 0;
+  while (owed >= DT && performance.now() - now < BUDGET_MS) {
+    steer(sim, controls);
+    // Regler und Trimmhilfe alle 50 ms Simulationszeit
+    const n = Math.min(5, Math.floor(owed / DT));
+    sim.step(n);
+    owed -= n * DT;
+    done += n * DT;
+  }
+  if (owed >= DT) owed = 0;
+  spent.push({ real, sim: done });
+  if (spent.length > 60) spent.shift();
+  const sum = spent.reduce((a, b) => ({ real: a.real + b.real, sim: a.sim + b.sim }));
+
+  const snapshot = sim.snapshot();
+  if (!snapshot.every(Number.isFinite)) {
+    post({ type: "diverged" });
+    reset();
+    return;
+  }
+  const sails = sim.sails();
+  const { sheet, twist, camber } = controls;
+  post({ type: "frame", snapshot, sails, trim: { sheet, twist, camber }, rate: sum.sim / sum.real }, [
+    snapshot.buffer,
+    sails.buffer,
+  ]);
+}
+
+/** Sekunden Simulation je Sekunde Rechenzeit, bei 10 und 5 ms Schritt */
+function bench(orc: string[]) {
+  const run = (dt: number) => {
+    const s = create(orc);
+    s.set_dt(dt);
+    const c = structuredClone(controls ?? BENCH);
+    steer(s, c);
+    s.reset(c.course * DEG, START_SPEED);
+    s.step(200);
+    const t = performance.now();
+    let n = 0;
+    while (performance.now() - t < 1500) {
+      steer(s, c);
+      s.step(5);
+      n += 5;
+    }
+    s.free();
+    return (n * dt * 1000) / (performance.now() - t);
+  };
+  post({ type: "bench", factor: run(DT), fine: run(DT / 2) });
+  last = performance.now();
+}
+
+async function main() {
+  const [, ...orc] = await Promise.all([init({ module_or_path: wasmUrl }), ...ORC_FILES.map(orcFile)]);
+  sim = create(orc);
+  const fields = WasmSim.fields();
+  index = Object.fromEntries(fields.map((f, i) => [f, i]));
+  self.onmessage = (e: MessageEvent<ToWorker>) => {
+    const m = e.data;
+    if (m.type === "controls") {
+      const first = !controls;
+      controls = m.controls;
+      if (first) reset();
+    } else if (m.type === "rate") rate = m.rate;
+    else if (m.type === "reset") reset();
+    else if (m.type === "enable") sim.enable(m.index, m.on);
+    else bench(orc);
+  };
+  const hull = { vertices: sim.hull_vertices(), triangles: sim.hull_triangles(), parts: sim.hull_parts() };
+  post({ type: "ready", fields, hull, rig: sim.rig() });
+  last = performance.now();
+  setInterval(tick, TICK_MS);
+}
+
+main().catch((e) => post({ type: "error", message: String(e?.message ?? e) }));

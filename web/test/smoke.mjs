@@ -1,0 +1,151 @@
+// Prüft die gebaute Seite im Browser: Anzeige gegen die native Rechnung, Wende, Halse,
+// Handbetrieb, Schalter, Handyformat, Rechenleistung. Bilder nach SHOTS, falls gesetzt.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+import { preview } from "vite";
+
+const { chromium, devices } = createRequire(import.meta.url)("playwright");
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const shots = process.env.SHOTS;
+
+const server = await preview({ root: `${root}web`, preview: { port: 4179, strictPort: true, host: "127.0.0.1" } });
+const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+
+async function open(options, host) {
+  const context = await browser.newContext({ locale: "de-DE", ...options });
+  // Wie auf dem öffentlichen Server: Tabellen von GitHub, hier aus der lokalen Kopie
+  let remote = 0;
+  await context.route("https://raw.githubusercontent.com/**", (r) => {
+    remote++;
+    return r.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      body: readFileSync(`${root}data/orc/${r.request().url().split("/").pop()}`),
+    });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.goto(`http://${host}:4179/`);
+  await page
+    .waitForFunction(() => /\d/.test(document.querySelector("#g-speed")?.textContent ?? ""), null, { timeout: 15000 })
+    .catch(async () => assert.fail(`Start: ${await page.textContent("#notice")} ${errors.join(" ")}`));
+  const gauge = (k) =>
+    page.$eval(`#g-${k}`, (e) => parseFloat(e.firstChild.data.replace("−", "-").replace(",", ".")));
+  const click = (name) => page.getByRole("button", { name, exact: true }).click();
+  const slide = (name, v) =>
+    page.getByRole("slider", { name }).evaluate((e, v) => {
+      e.value = v;
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+    }, v);
+  const until = async (what, test, ms = 30000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await test()) return;
+      await page.waitForTimeout(200);
+    }
+    assert.fail(`${what} nicht erreicht: ${await page.$eval("#gauges", (e) => e.innerText.replace(/\n+/g, " "))}`);
+  };
+  const shot = (n) => shots && page.screenshot({ path: `${shots}/${n}.png` });
+  return { page, errors, gauge, click, slide, until, shot, remote: () => remote, close: () => context.close() };
+}
+
+async function desktop() {
+  const t = await open({ viewport: { width: 1360, height: 860 } }, "127.0.0.1");
+  assert.equal(t.remote(), 6, "Tabellen kommen von der Quelle");
+
+  // Verglichen wird der eingeschwungene Zustand: Die CLI startet aus dem Stand.
+  // Fester Trimm, damit die native Rechnung dasselbe rechnet (Grundtrimm der CLI)
+  for (const [k, v] of [["Großschot", 10], ["Fockschot", 14], ["Twist Groß", 10], ["Twist Fock", 10], ["Wölbung Groß", 10], ["Wölbung Fock", 12]])
+    await t.slide(k, v);
+  await t.click("10×");
+  await t.page.waitForTimeout(9000);
+  const native = execFileSync(`${root}target/release/sailsim`, ["series-segel", "10", "50", "1", "2", "140"], { cwd: root, encoding: "utf8", maxBuffer: 2 ** 26 });
+  const lines = native.trim().split("\n").filter((l) => !l.startsWith("#"));
+  const last = Object.fromEntries(lines[0].split(",").map((k, i) => [k, Number(lines.at(-1).split(",")[i])]));
+  const want = [last.speed / (1852 / 3600), (last.heel * 180) / Math.PI];
+  const got = [await t.gauge("speed"), await t.gauge("heel")];
+  console.log(`Fahrt, Krängung: Seite ${got}, nativ ${want.map((x) => x.toFixed(2))}`);
+  assert.ok(Math.abs(got[0] - want[0]) < 0.06 && Math.abs(got[1] - want[1]) < 0.15);
+
+  // Komponente abschalten wirkt
+  await t.page.getByRole("checkbox", { name: "Fock (Streifen)" }).uncheck();
+  const slower = got[0] - 0.5;
+  await t.until("langsamer ohne Fock", async () => (await t.gauge("speed")) < slower);
+  await t.page.getByRole("checkbox", { name: "Fock (Streifen)" }).check();
+  await t.page.getByRole("checkbox", { name: "Trimmhilfe" }).check();
+  await t.until("Fahrt mit Trimmhilfe", async () => (await t.gauge("speed")) > 6.5);
+  await t.shot("desktop");
+
+  await t.click("Wenden");
+  await t.until("Wende", async () => Math.abs((await t.gauge("twa")) + 50) < 3 && (await t.gauge("speed")) > 6.5);
+  await t.click("Quer");
+  await t.click("Von Luv");
+  await t.shot("nach-wende");
+
+  await t.slide("Sollkurs", 150);
+  await t.until("Raumschotskurs", async () => Math.abs((await t.gauge("twa")) + 150) < 3);
+  await t.click("Halsen");
+  await t.until("Halse", async () => Math.abs((await t.gauge("twa")) - 150) < 3 && (await t.gauge("speed")) > 5);
+  await t.click("Von achtern");
+  await t.click("Krängend");
+  await t.shot("nach-halse");
+
+  // Handruder: Steuerbord vergrößert den Kurs
+  await t.click("1×");
+  await t.click("Hand");
+  await t.slide("Ruder", 0);
+  const before = await t.gauge("course");
+  await t.slide("Ruder", 15);
+  await t.until("Drehung nach Steuerbord", async () => {
+    const d = (((await t.gauge("course")) - before + 540) % 360) - 180;
+    return d > 10 && d < 120;
+  });
+
+  await t.click("Rechenleistung messen");
+  await t.page.waitForSelector("#bench[data-factor]", { timeout: 15000 });
+  console.log(await t.page.textContent("#bench"));
+  const factor = Number(await t.page.getAttribute("#bench", "data-factor"));
+  if (process.env.MIN_FACTOR) assert.ok(factor >= Number(process.env.MIN_FACTOR), `nur ${factor}-fach`);
+
+  await t.click("Neu starten");
+  await t.click("Pause");
+  assert.deepEqual(t.errors, []);
+  await t.close();
+}
+
+async function phone() {
+  const t = await open(devices["Pixel 7"], "localhost");
+  assert.equal(t.remote(), 0, "lokale Kopie wird bevorzugt");
+  await t.click("3×");
+  await t.page.waitForTimeout(3000);
+  const wide = await t.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(wide <= 0, `${wide} px zu breit`);
+  await t.page.evaluate(() => scrollTo(0, 0));
+  await t.shot("handy");
+  if (shots) await t.page.screenshot({ path: `${shots}/handy-ganz.png`, fullPage: true });
+  assert.deepEqual(t.errors, []);
+  await t.close();
+}
+
+async function offline() {
+  const context = await browser.newContext();
+  await context.route("https://raw.githubusercontent.com/**", (r) => r.abort());
+  const page = await context.newPage();
+  await page.goto("http://127.0.0.1:4179/");
+  await page.getByText("Start fehlgeschlagen").waitFor({ timeout: 15000 });
+  await context.close();
+}
+
+try {
+  await desktop();
+  await Promise.all([phone(), offline()]);
+  console.log("Oberfläche: alles in Ordnung");
+} finally {
+  await browser.close();
+  await new Promise((r) => server.httpServer.close(r));
+}

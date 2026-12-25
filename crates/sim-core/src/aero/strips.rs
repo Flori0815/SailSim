@@ -323,6 +323,21 @@ impl Sails {
         core::array::from_fn(|k| sail_flow(&strips, k, &flow).0.clamp(-trim.sheet[k], trim.sheet[k]))
     }
 
+    /// Je Streifen Vorliek vor O, Höhe über der Wasserlinie, Sehne, Sehnenwinkel und
+    /// Zirkulation
+    pub fn shape(
+        &self,
+        red: f64,
+        gamma: &SailGamma,
+        boom: &[f64; 2],
+        trim: &SailTrim,
+        flow: impl Fn(Vec3) -> Vec3,
+    ) -> Vec<[f64; 5]> {
+        let strips = self.strips(red);
+        let angles = chord_angles(&strips, boom, trim, &flow);
+        (0..N_SAIL).map(|i| [strips[i].luff, strips[i].height, strips[i].chord, angles[i], gamma[i]]).collect()
+    }
+
     /// Fläche Groß und Fock
     pub fn areas(&self, red: f64) -> [f64; 2] {
         let s = self.strips(red);
