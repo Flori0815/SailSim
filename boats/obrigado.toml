@@ -1,0 +1,81 @@
+# Obrigado: Dehler 37 Cr mit Flügelkiel 1,50 m, segelfertig beladen.
+# Rumpf wie dehler37_18.toml, geändert sind Beladung, Kiel und Segel.
+# OFFEN sind Flügelmaße und GM, siehe [keel.wings] und gm.
+# HB   = Eignerhandbuch Dehler 37 Cr, S. 1
+# YW   = Yachting World 1/1995, S. 118 (Datenkasten)
+# RISS = aus den Zeichnungen in YW S. 118 abgegriffen, Maßstab über LWL 9,00 m
+#        (104,3 Bildpunkte je Meter), Genauigkeit etwa ±5 cm
+# Die Zeichnungen selbst liegen nicht in diesem Repo.
+name = "Obrigado"
+
+[hull]
+lwl = 9.00             # HB
+volume = 5.788         # 6300/1025 m³ minus Eisenkiel 2400/7200 m³ minus Ruder 0,025 m³
+bwl = 3.04             # RISS, Hauptspant
+tc = 0.537             # 3,7 cm tiefer durch 700 kg Zuladung (YW: 190 kg/cm). Leer 0,50, RISS: 0,52 (Seite), 0,53 (Spant); der Tiefgang ist dort aber 8 % zu groß
+wetted_area = 20.51    # abgeleitet: so, dass die Wasserlinienfläche 18,54 m² beträgt (YW: 190 kg/cm)
+draft_max = 1.537      # HB 1,50 m, dazu 3,7 cm Zuladung
+section_area_max = 1.143 # wie 1,80 m, dazu 3,7 cm · BWL. Dort: Volumen / (Cp 0,55 · LWL), Cp aus YW. Der gezeichnete Spant ergäbe 1,23
+mass = 6300.0          # HB 5600 kg, dazu ANGENOMMEN 700 kg; die vermessene 36 CWS wog 6319 kg
+loa = 11.20            # HB
+boa = 3.50             # HB
+topside_exp = 2.2      # RISS, Hauptspant
+transom_beam = 2.5     # RISS, Decksplan
+freeboard_fwd = 1.11   # RISS
+freeboard_aft = 1.09   # RISS
+lcb = 0.0              # UNBEKANNT, Annahme Mitte
+# ORC-Vermessungen: 152,2 kg·m je Grad bei 6319 kg (36 CWS, Zertifikat 03420001HLM), 151,3 bei
+# 5708 kg (36 CWS), 148,7 bei 6088 kg (37 CR). Das Moment ist fast gleich, also Mittel 150,7 kg·m.
+# YW: Die 37 hat denselben Rumpf wie die 36. GM = 150,7 / (6300 · sin 1°) = 1,37 m.
+# Der flachere Kiel hebt den Ballast um rund 0,12 m: 2400/6300 · 0,12 = 0,05 m weniger.
+gm = 1.325             # OFFEN: Krängungsversuch
+# Aus dem Rumpfnetz mit diesem GM gerechnet, nicht gemessen
+gz_heel_deg = [0.0, 10.0, 20.0, 30.0, 40.0]
+gz_m = [0.0, 0.224, 0.411, 0.560, 0.679]
+
+[keel]                 # Sehnen und Lage vom 1,80-m-Kiel übernommen, am Flügelkiel UNGEMESSEN
+chord_root = 1.36
+chord_tip = 1.60
+span = 1.00
+sweep = 0.54
+thickness_ratio = 0.175 # wie 1,80 m
+volume = 0.333         # 2400 kg Gusseisen, 7200 kg/m³ (Plan 7.2)
+
+[keel.wings]           # OFFEN: am Boot messen. Bis dahin Annahmen
+span = 0.80            # beide Flügel zusammen
+chord = 0.60
+span_factor = 1.15     # Mitte zwischen wirkungslos (1,0) und Optimum (1,31, tools/wing_keel.py)
+
+[rudder]               # RISS
+chord_root = 0.67
+chord_tip = 0.31
+span = 1.50
+thickness_ratio = 0.10 # UNBEKANNT, wie YD-41
+volume = 0.025         # Trapez mit diesem Profil
+
+[main]
+p = 13.6               # RISS (Plan 7.3)
+e = 5.15               # RISS (Plan 7.3)
+roach = 0.128          # so, dass die Fläche 39,5 m² beträgt (Segel von 2025)
+boom_above_deck = 1.22 # RISS: Baum 2,62 m über Wasser, minus hbi
+
+[jib]
+i = 12.7               # RISS (Plan 7.3)
+j = 4.0                # RISS (Plan 7.3)
+lpg = 4.110            # so, dass die Fläche 26,1 m² beträgt (Segel von 2018)
+hbi = 1.36             # RISS (Plan 7.3), minus 3,7 cm Zuladung
+
+[crew]
+mass = 160.0           # Annahme: 2 Personen (Plan 11)
+arm = 1.2              # Annahme: im Cockpit auf der hohen Seite
+
+[dynamics]
+cog = [0.0, 0.0, 0.0]  # nur Stufe A, sonst aus GM
+kxx = 1.31             # 0,375·BOA (Plan 7.3)
+kyy = 2.80             # 0,25·LOA (Plan 7.3)
+kzz = 2.80             # wie kyy
+heave_damping = 0.3    # Setzung, nur transient
+pitch_damping = 0.3    # Setzung, nur transient
+keel_x = 0.02          # RISS, Mitte der Kielsehne auf halber Höhe
+rudder_x = -5.20       # RISS; das Ruder steht hinter der Wasserlinie
+sail_x = 0.49          # aus der Mastlage 1,10 m vor O (RISS)

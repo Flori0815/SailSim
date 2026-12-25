@@ -95,3 +95,10 @@ höchste Fahrt, mit der Hydrodynamik von M1.
   Querwiderstand eingeblendet. Ohne das trieb das Boot beim Anfahren rückwärts.
 - **Bahn oder Kiel als Bezug**: unter 1 m/s zählt zunehmend der Kiel.
 - **Munk-Moment**: bis M2 abgeschaltet, ab M3 an.
+
+## Flügelkiel (M6)
+
+Der Faktor `k = span_factor` verlängert die wirksame Kielspannweite. In der Polarrechnung steigen damit
+Seitenverhältnis (·k²) und `span_eff` (·k). In den Streifen sinkt der selbst induzierte Abwind des Kiels
+mit 1/k². Die Flügel kosten Reibung auf Ober- und Unterseite (`2·Spannweite·Sehne·cf·Formfaktor`).
+Ihr eigener Auftrieb beim Krängen und Stampfen ist nicht modelliert.

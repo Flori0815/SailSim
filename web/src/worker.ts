@@ -1,5 +1,6 @@
 /** Physik mit festem Zeitschritt. Rechnet unabhängig von der Bildrate. */
-import boat from "../../boats/yd41.toml?raw";
+import obrigado from "../../boats/obrigado.toml?raw";
+import yd41 from "../../boats/yd41.toml?raw";
 import keel from "../../foils/naca0020.csv?raw";
 import rudder from "../../foils/naca0010.csv?raw";
 import sail from "../../foils/sail.csv?raw";
@@ -7,6 +8,9 @@ import init, { WasmSim } from "./pkg/sim_wasm";
 import wasmUrl from "./pkg/sim_wasm_bg.wasm?url";
 import { DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker } from "./protocol";
 import { assist } from "./trim";
+
+// Der Name des Workers trägt die Wahl des Boots
+const boat = self.name === "obrigado" ? obrigado : yd41;
 
 /** 10 ms: der Halbierungstest (docs/validierung.md) zeigt, dass das reicht */
 const DT = 0.01;

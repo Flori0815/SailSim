@@ -237,16 +237,19 @@ impl Yacht {
                 root: form.draft_at(&b.hull, d.keel_x),
                 span: k.span,
                 chord: &|s| chord(k, s),
-                quarter_x: &|s| d.keel_x + 0.25 * chord(k, s),
+                quarter_x: &|s| d.keel_x + 0.25 * chord(k, s) - k.sweep * (s - 0.5),
             },
             &Planform {
                 root: form.draft_at(&b.hull, d.rudder_x),
                 span: r.span,
                 chord: &|s| chord(r, s),
-                quarter_x: &|s| d.rudder_x + 0.25 * chord(r, s),
+                quarter_x: &|s| d.rudder_x + 0.25 * chord(r, s) - r.sweep * (s - 0.5),
             },
             [polar(k, foils[0])?, polar(r, foils[1])?],
         ));
+        if let (Some(w), Some(s)) = (k.wings, &mut y.strips) {
+            s.extend_keel(w.span_factor);
+        }
         if fit_gz {
             let f = y.floating.as_ref().ok_or("kein Netz")?;
             let target = Linear::new(&b.hull.gz_heel_deg, &b.hull.gz_m)?;

@@ -1,5 +1,5 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
-import { DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
+import { BOATS, DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
 import { Scene } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
@@ -23,7 +23,9 @@ const controls: Controls = {
   twd: 0,
 };
 
-const worker = new PhysicsWorker();
+const asked = new URLSearchParams(location.search).get("boot");
+const boat = BOATS.find(([, id]) => id === asked)?.[1] ?? BOATS[0][1];
+const worker = new PhysicsWorker({ name: boat });
 const send = (m: ToWorker) => worker.postMessage(m);
 const push = () => send({ type: "controls", controls });
 
@@ -201,7 +203,15 @@ const bench = el("button", {
 });
 const benchOut = el("p", { className: "hint", id: "bench", role: "status" });
 
+const boatRow = el("div", { className: "group" });
+choice(boatRow, BOATS, boat, (id) => (location.search = `?boot=${id}`));
+const boatHint = el("p", {
+  className: "hint",
+  textContent: boat === "obrigado" ? "Kielflügel und Stabilität sind geschätzt. Die Trimmhilfe stammt von der YD-41." : "",
+});
+
 $("controls").append(
+  group("Boot", boatRow, boatHint),
   group("Steuern", helmRow, course.root, courseSteps, rudder.root, midships, el("div", { className: "row" }, turn)),
   Object.assign(group("Wahrer Wind", tws.root, twd.root), { className: "wind" }),
   group("Segel", el("label", { className: "check" }, assist, "Trimmhilfe"), ...trims.map((t) => t.root), reef.root),
@@ -212,6 +222,7 @@ $("controls").append(
     el("div", { className: "row" }, el("button", { type: "button", textContent: "Neu starten", onclick: () => send({ type: "reset" }) }), bench),
     benchOut,
   ),
+  el("a", { href: "./lizenzen.txt", textContent: "Lizenzen" }),
 );
 tws.show(controls.tws);
 twd.show(controls.twd);

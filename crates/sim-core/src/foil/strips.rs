@@ -83,6 +83,14 @@ impl Strips {
         Self { strips, influence, polars }
     }
 
+    /// Flügel an der Kielspitze: Bei gleicher Last sinken Abwind und induzierter
+    /// Widerstand mit dem Quadrat der wirksamen Spannweite
+    pub fn extend_keel(&mut self, factor: f64) {
+        for row in &mut self.influence[..PER_FOIL] {
+            row[..PER_FOIL].iter_mut().for_each(|a| *a /= factor * factor);
+        }
+    }
+
     /// Lasten und Zirkulationsänderung. `flow` liefert die Geschwindigkeit eines
     /// Körperpunkts gegenüber dem Wasser (Körperachsen), `wet` den getauchten
     /// Anteil eines Streifens. Ruderwinkel positiv = Boot dreht nach Steuerbord.

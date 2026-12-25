@@ -19,6 +19,9 @@ export interface Controls {
   twd: number;
 }
 
+/** Boot aus der Adresse, `?boot=obrigado` */
+export const BOATS: [string, string][] = [["YD-41", "yd41"], ["Obrigado", "obrigado"]];
+
 export type Trim = Pick<Controls, "sheet" | "twist" | "camber">;
 
 export type ToWorker =

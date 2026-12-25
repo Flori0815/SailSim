@@ -5,7 +5,8 @@ Stand: **M1** gegen Python-VPP verifiziert (YD-41, Groß + Fock). **M2** (Rumpfn
 läuft, das GZ-Kriterium ist aber noch nicht erfüllt, siehe docs/validierung.md.
 **M3** (Kiel und Ruder als Streifen, 6 DOF, Autopilot) läuft; 19 von 24 Punkten erfüllen
 das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind, ist raumschots
-aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft. Noch nicht enthalten: Seegang.
+aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft.
+**M6** (Obrigado, Dehler 37 mit Flügelkiel): Testpolare erfüllt, Polare mit Fehlerband für Routing in `polars/`. Noch nicht enthalten: Seegang.
 
 ```bash
 scripts/fetch_orc.sh                 # ORC-Tabellen laden (nicht im Repo, siehe THIRD_PARTY.md)
@@ -15,6 +16,7 @@ cargo run --release -p sim-cli -- report-m2                 # Rumpfnetz: Schwimm
 cargo run --release -p sim-cli -- report-m3                 # 6 DOF: Polare, Rollen, Drehkreis, Wende
 cargo run --release -p sim-cli -- trim-m4                   # Segeltrimm optimieren (1 min)
 cargo run --release -p sim-cli -- report-m4                 # Segelstreifen: Polare, Wende, Halse
+cargo run --release -p sim-cli -- report-m6                 # Dehler 37, Obrigado, schreibt polars/ (1 min)
 cargo run --release -p sim-cli -- balance 14 52 0.80 2      # Kraftbilanz: TWS TWA flat RED
 cargo run --release -p sim-cli -- series 14 52 0.80 2 120   # Zeitreihe als CSV
 ```
@@ -53,5 +55,6 @@ python validation/generate_reference.py
 - [docs/m2_bericht.md](docs/m2_bericht.md): Rumpfnetz, GZ, Empfindlichkeit
 - [docs/m3_bericht.md](docs/m3_bericht.md): 6 DOF, Ruderdruck, Manöver
 - [docs/m4_bericht.md](docs/m4_bericht.md): Segelstreifen gegen ORC, Wende, Halse
+- [docs/m6_bericht.md](docs/m6_bericht.md): Dehler 37 gegen Messung und ORC, Obrigado mit Fehlerband
 - [docs/validierung.md](docs/validierung.md): Befunde und Setzungen
 - [docs/physik.md](docs/physik.md): Gleichungen und Vorzeichen

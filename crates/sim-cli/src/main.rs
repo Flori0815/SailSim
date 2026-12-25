@@ -1,5 +1,6 @@
 //! Kommandozeile: Zeitreihen und Validierungsbericht. Aus dem Repo-Wurzelverzeichnis starten.
 mod m4;
+mod m6;
 
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
@@ -20,6 +21,7 @@ sailsim report-m2 [datei.md]                   Rumpfnetz: Schwimmlage, GZ, Empfi
 sailsim report-m3 [datei.md]                   Streifen, 6 DOF: Polare, Rollen, Drehkreis, Wende
 sailsim trim-m4                                Trimm der Segelstreifen optimieren, schreibt validation/m4_trim.csv
 sailsim report-m4 [datei.md]                   Segelstreifen: Polare, Kräfte gegen ORC, Wende, Halse
+sailsim report-m6 [datei.md]                   Dehler 37 gegen Testpolare, Obrigado mit Fehlerband, schreibt polars/
 sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
 sailsim balance[-netz|-6dof|-segel] TWS TWA FLAT RED               Gleichgewicht mit Kraftbilanz
 TWS in Knoten (0,5144 m/s wie in der Referenz), TWA in Grad, positiv = Wind von Steuerbord.";
@@ -523,6 +525,7 @@ fn main() -> Res<()> {
         }
         Some("report-m2") => report_m2(args.get(1))?,
         Some("report-m3") => report_m3(args.get(1))?,
+        Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
         Some("report-m4") => m4::report(args.get(1))?,
         Some(cmd @ ("series" | "series-netz" | "series-6dof" | "series-segel")) => {

@@ -14,7 +14,7 @@ const shots = process.env.SHOTS;
 const server = await preview({ root: `${root}web`, preview: { port: 4179, strictPort: true, host: "127.0.0.1" } });
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 
-async function open(options, host) {
+async function open(options, host, query = "") {
   const context = await browser.newContext({ locale: "de-DE", ...options });
   // Wie auf dem öffentlichen Server: Tabellen von GitHub, hier aus der lokalen Kopie
   let remote = 0;
@@ -30,7 +30,7 @@ async function open(options, host) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`http://${host}:4179/`);
+  await page.goto(`http://${host}:4179/${query}`);
   await page
     .waitForFunction(() => /\d/.test(document.querySelector("#g-speed")?.textContent ?? ""), null, { timeout: 15000 })
     .catch(async () => assert.fail(`Start: ${await page.textContent("#notice")} ${errors.join(" ")}`));
@@ -132,6 +132,27 @@ async function phone() {
   await t.close();
 }
 
+/** Zweites Boot über die Adresse, dazu die Lizenztexte */
+async function obrigado() {
+  const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", "?boot=obrigado");
+  assert.equal(await t.page.getByRole("button", { name: "Obrigado" }).getAttribute("aria-pressed"), "true");
+  await t.click("10×");
+  await t.until("Fahrt der Obrigado", async () => (await t.gauge("speed")) > 5.5);
+  await t.page.waitForTimeout(6000);
+  console.log(`Obrigado: ${await t.gauge("speed")} kn, ${await t.gauge("heel")}° Krängung bei 10 kn, TWA 50°`);
+  const v = await t.gauge("speed");
+  assert.ok(v > 5.5 && v < 7.5);
+  await t.shot("obrigado");
+  await t.click("Wenden");
+  await t.until("Wende", async () => Math.abs((await t.gauge("twa")) + 50) < 3 && (await t.gauge("speed")) > 5.5);
+  const text = await (await t.page.request.get("http://localhost:4179/lizenzen.txt")).text();
+  assert.ok(text.includes("Marin Lauber") && text.includes("three.js authors"));
+  await t.click("YD-41");
+  await t.page.waitForURL(/boot=yd41/);
+  assert.deepEqual(t.errors, []);
+  await t.close();
+}
+
 async function offline() {
   const context = await browser.newContext();
   await context.route("https://raw.githubusercontent.com/**", (r) => r.abort());
@@ -143,6 +164,7 @@ async function offline() {
 
 try {
   await desktop();
+  await obrigado();
   await Promise.all([phone(), offline()]);
   console.log("Oberfläche: alles in Ordnung");
 } finally {

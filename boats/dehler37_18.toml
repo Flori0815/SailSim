@@ -1,0 +1,73 @@
+# Dehler 37 CWS, Kiel 1,80 m: das Testboot aus Yachting World, Januar 1995.
+# HB   = Eignerhandbuch Dehler 37 Cr, S. 1
+# YW   = Yachting World 1/1995, S. 118 (Datenkasten)
+# RISS = aus den Zeichnungen in YW S. 118 abgegriffen, Maßstab über LWL 9,00 m
+#        (104,3 Bildpunkte je Meter), Genauigkeit etwa ±5 cm
+# Die Zeichnungen selbst liegen nicht in diesem Repo.
+name = "Dehler 37 CWS (1,80 m)"
+
+[hull]
+lwl = 9.00             # HB
+volume = 5.105         # 5600/1025 m³ minus Eisenkiel 2400/7200 m³ minus Ruder 0,025 m³
+bwl = 3.04             # RISS, Hauptspant
+tc = 0.50              # RISS: 0,52 (Seite), 0,53 (Spant); der Tiefgang ist dort aber 8 % zu groß
+wetted_area = 20.09    # abgeleitet: so, dass die Wasserlinienfläche 18,54 m² beträgt (YW: 190 kg/cm)
+draft_max = 1.80       # HB
+section_area_max = 1.031 # Volumen / (Cp 0,55 · LWL), Cp aus YW. Der gezeichnete Spant ergäbe 1,23
+mass = 5600.0          # HB
+loa = 11.20            # HB
+boa = 3.50             # HB
+topside_exp = 2.2      # RISS, Hauptspant
+transom_beam = 2.5     # RISS, Decksplan
+freeboard_fwd = 1.15   # RISS
+freeboard_aft = 1.13   # RISS
+lcb = 0.0              # UNBEKANNT, Annahme Mitte
+# ORC-Vermessungen: 152,2 kg·m je Grad bei 6319 kg (36 CWS, Zertifikat 03420001HLM), 151,3 bei
+# 5708 kg (36 CWS), 148,7 bei 6088 kg (37 CR). Das Moment ist fast gleich, also Mittel 150,7 kg·m.
+# YW: Die 37 hat denselben Rumpf wie die 36. GM = 150,7 / (5600 · sin 1°)
+gm = 1.542
+# Aus dem Rumpfnetz mit diesem GM gerechnet, nicht gemessen
+gz_heel_deg = [0.0, 10.0, 20.0, 30.0, 40.0]
+gz_m = [0.0, 0.249, 0.442, 0.587, 0.700]
+
+[keel]                 # RISS, Seitenansicht; Spannweite aus Tiefgang minus tc
+chord_root = 1.36
+chord_tip = 1.60
+span = 1.30
+sweep = 0.54
+thickness_ratio = 0.175 # aus dem Eisenvolumen; Spant zeigt 10 % oben, 23 % unten
+volume = 0.333         # 2400 kg Gusseisen, 7200 kg/m³ (Plan 7.2)
+
+[rudder]               # RISS
+chord_root = 0.67
+chord_tip = 0.31
+span = 1.50
+thickness_ratio = 0.10 # UNBEKANNT, wie YD-41
+volume = 0.025         # Trapez mit diesem Profil
+
+[main]
+p = 13.6               # RISS (Plan 7.3)
+e = 5.15               # RISS (Plan 7.3)
+roach = 0.142          # so, dass die Fläche 40 m² beträgt (HB)
+boom_above_deck = 1.22 # RISS: Baum 2,62 m über Wasser, minus hbi
+
+[jib]
+i = 12.7               # RISS (Plan 7.3)
+j = 4.0                # RISS (Plan 7.3)
+lpg = 4.094            # so, dass die Fläche 26 m² beträgt (HB)
+hbi = 1.4              # RISS (Plan 7.3)
+
+[crew]
+mass = 160.0           # Annahme: 2 Personen (Plan 11)
+arm = 1.2              # Annahme: im Cockpit auf der hohen Seite
+
+[dynamics]
+cog = [0.0, 0.0, 0.0]  # nur Stufe A, sonst aus GM
+kxx = 1.31             # 0,375·BOA (Plan 7.3)
+kyy = 2.80             # 0,25·LOA (Plan 7.3)
+kzz = 2.80             # wie kyy
+heave_damping = 0.3    # Setzung, nur transient
+pitch_damping = 0.3    # Setzung, nur transient
+keel_x = 0.02          # RISS, Mitte der Kielsehne auf halber Höhe
+rudder_x = -5.20       # RISS; das Ruder steht hinter der Wasserlinie
+sail_x = 0.49          # aus der Mastlage 1,10 m vor O (RISS)

@@ -88,7 +88,10 @@ impl Hydro {
             // Yacht._get_RmC: Hebel 0,8·Bmax, Masse 25,8·LWL^1,4262 + 0,7·Bmax·89 kg.
             // ACHTUNG: die Referenz addiert kg·m zu N·m, der Faktor g fehlt dort.
             // Für den Vergleich so übernommen, siehe docs/validierung.md.
-            crew_moment: 0.8 * bmax * (25.8 * pow(h.lwl, 1.4262) + 0.7 * bmax * 89.0),
+            crew_moment: b
+                .crew
+                .as_ref()
+                .map_or(0.8 * bmax * (25.8 * pow(h.lwl, 1.4262) + 0.7 * bmax * 89.0), |c| c.mass * G * c.arm),
             keel: Foil::new(FoilKind::Keel, &b.keel),
             rudder: Foil::new(FoilKind::Rudder, &b.rudder),
             gz: Linear::new(&h.gz_heel_deg, &h.gz_m).expect("GZ-Kurve"),
@@ -140,7 +143,14 @@ impl Hydro {
 
         // Reibung: Rumpf ORC 6.1.1, Formfaktor 1,05; Anhänge ORC 6.1.2
         let hull_friction = q * self.wetted_area * cf_hughes(v, 0.85 * self.lwl) * 1.05;
-        let appendage_friction: f64 = (0..2).map(|i| share * q * foil_drag_area(foils[i], v, q, foil_side[i])).sum();
+        // Kielflügel haben keine eigenen Streifen, ihre Reibung bleibt immer hier
+        let wing_friction: f64 = foils
+            .iter()
+            .filter_map(|f| f.wings.map(|w| 2.0 * w.span * w.chord * cf_foil(v, w.chord) * f.form))
+            .sum::<f64>()
+            * q;
+        let appendage_friction =
+            (0..2).map(|i| share * q * foil_drag_area(foils[i], v, q, foil_side[i])).sum::<f64>() + wing_friction;
 
         // induzierter Widerstand, ORC 6.5
         let mut induced = 0.0;

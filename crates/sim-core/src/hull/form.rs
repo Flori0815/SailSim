@@ -182,7 +182,7 @@ fn foil_mesh(f: &FoilData, x: f64, root_z: f64) -> Mesh {
         for j in 0..=NC {
             let c = j as f64 / NC as f64;
             let y = 2.0 * f.thickness_ratio * chord * c * (1.0 - c) * fix;
-            m.vertex(Vec3::new(x + chord * (0.5 - c), y, root_z + f.span * s));
+            m.vertex(Vec3::new(x + chord * (0.5 - c) - f.sweep * (s - 0.5), y, root_z + f.span * s));
         }
     }
     let at = |i: usize, j: usize| i * (NC + 1) + j;

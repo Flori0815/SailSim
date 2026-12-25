@@ -3,7 +3,7 @@
 pub mod polar;
 pub mod strips;
 
-use crate::boat::FoilData;
+use crate::boat::{FoilData, WingData};
 use crate::units::DEG;
 use core::f64::consts::PI;
 use libm::cos;
@@ -27,6 +27,7 @@ pub struct Foil {
     pub span_eff: f64,
     /// Formfaktor der Reibung
     pub form: f64,
+    pub wings: Option<WingData>,
 }
 
 impl Foil {
@@ -34,10 +35,12 @@ impl Foil {
         let chord = 0.5 * (d.chord_root + d.chord_tip);
         let area = chord * d.span;
         // Seitenverhältnis verdoppelt durch Spiegelung am Rumpf; Traglinie
-        let ar = 2.0 * d.span * d.span / area;
-        // Volumen: YachtMod.Keel / Rudder. Der Ausdruck ist dimensionsmäßig nicht
+        // Flügel verlängern die wirksame Spannweite
+        let span = d.span * d.wings.map_or(1.0, |w| w.span_factor);
+        let ar = 2.0 * span * span / area;
+        // Volumen, falls nicht angegeben: YachtMod.Keel / Rudder. Der Ausdruck ist dimensionsmäßig nicht
         // stimmig (Dicke fehlt), wird aber für den Vergleich so übernommen.
-        let volume = 0.666
+        let formula = 0.666
             * chord
             * d.span
             * match kind {
@@ -50,10 +53,11 @@ impl Foil {
             kind,
             chords: core::array::from_fn(|i| d.chord_root + (d.chord_tip - d.chord_root) * (i as f64 + 0.5) / 5.0),
             area,
-            volume,
+            volume: d.volume.unwrap_or(formula),
             cl_alpha_area: 2.0 * PI * ar / (ar + 2.0) * area,
-            span_eff: 1.8 * d.span, // Appendage.teff
+            span_eff: 1.8 * span, // Appendage.teff
             form: 1.0 + 1.75 * tc + 30.0 * tc * tc * tc * tc,
+            wings: d.wings,
         }
     }
 

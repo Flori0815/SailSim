@@ -194,6 +194,50 @@ Zwischen den Stützpunkten ist der Trimm nicht optimal.
 Streifen mit Twist und Wölbung. Raumschots zeigt die Seite die zu hohen
 Fahrten aus M4.
 
+## M6: Obrigado
+
+Zahlen in [m6_bericht.md](m6_bericht.md), Quellen je Zahl in `boats/dehler37_18.toml` und
+`boats/obrigado.toml`. **Nichts ist an die Vergleichswerte angepasst.**
+
+**Zwei unabhängige Vergleiche am selben Rumpf:**
+
+- Gemessene Polare der Dehler 37 CWS mit 1,80 m Kiel (Yachting World 1/1995, 6 bis 7 kn Wind):
+  alle 14 Punkte liegen höchstens 10 % neben dem Band aus 6 und 7 kn. Gegen die Bandmitte
+  allein wären es 8 von 14. Hoch am Wind rechnet das Modell zu schnell, tief raumschots zu langsam.
+  Offen: Der Wind wurde vermutlich am Masttopp gemessen, das Modell bezieht ihn auf 10 m Höhe.
+- ORC-Zertifikat einer Dehler 36 CWS: 24 von 35 Punkten innerhalb 5 %, 32 innerhalb 10 %.
+  Die drei Ausreißer sind der Kreuzkurs bei 6 bis 10 kn (+11 bis +12 %).
+
+**Zu schnell hoch am Wind.** Beide Vergleiche zeigen dasselbe. Um auf die ORC-Fahrt zu kommen,
+fehlen bei 10 kn Wind rund 270 N Widerstand, etwa ein Viertel des Vortriebs. Nicht modelliert sind
+Welle und Propeller; das Zertifikat nennt eine freiliegende Welle mit Faltpropeller. Ob das reicht,
+ist nicht geprüft. Weitere mögliche Ursachen: Segelbeiwerte der ORC-Fassung von 2021 gegen die hier
+verwendeten älteren, abgegriffene Maße von Rigg und Kiel, angenommener Crewhebel. Der Dreiblattpropeller
+der Obrigado fehlt ebenfalls.
+
+**Fehlerband.** Streuung der Eingangsgrößen (Moment, BWL, Flügelkiel, Masse) mal beobachtete
+Modellabweichung bei ähnlichem Windwinkel (±10°). Der Nennwert bleibt unkorrigiert. Hoch am Wind ist
+die untere Grenze daher die realistischere Annahme. Über 135° gilt die Abweichung nur für 6 bis 7 kn
+Wind und ist auf andere Stärken übertragen.
+
+**Aufrichtendes Moment.** Drei ORC-Vermessungen des Rumpfs liegen bei 148,7 bis 152,2 kg·m je Grad.
+Der Wert 152,2 stammt aus dem vorliegenden Zertifikat 03420001HLM, die beiden anderen (und die
+zugehörigen Massen) aus Suchtreffern, deren Originale nicht gelesen wurden.
+
+**Flügelkiel.** Bereich der wirksamen Spannweite: 1,0 (wirkungslos) bis 1,31. Die Obergrenze ist der
+kleinste induzierte Widerstand der T-förmigen Wirbelspur (`tools/wing_keel.py`, ohne Flügel gegen die
+exakte Lösung geprüft) für 0,8 m Gesamtspannweite bei 1,0 m Kieltiefe. Diese Maße sind **angenommen**.
+Der Nennwert 1,15 ist die Mitte und kein Messwert. Die Flügel kosten zusätzlich Reibung.
+
+**Setzungen:** 2 Personen, 160 kg, 1,2 m Hebel; 700 kg Zuladung; LCB in der Mitte; Rudervolumen 25 l;
+Kielprofil der Streifen NACA 0020 bei 17,5 % Dicke. Das Crewmoment der Referenz (fehlendes g) ist hier ersetzt.
+
+**Praxis:** Die Polare sucht die höchste Fahrt und nimmt dafür ab 16 kn hoch am Wind rund 30° Krängung
+hin. Wer früher refft, ist etwas langsamer.
+
+**Am Boot zu messen**, nach Nutzen sortiert: Flügelspannweite und -sehne, Kielsehnen, GM durch
+Krängungsversuch, P, E, I, J. Den Modellfehler zeigt aber nur ein Vergleich mit geloggten Fahrten.
+
 ## Befunde zur Referenz
 
 Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.

@@ -11,6 +11,27 @@ pub struct Boat {
     pub main: MainData,
     pub jib: JibData,
     pub dynamics: DynamicsData,
+    /// Crew auf der hohen Seite; ohne Angabe die Formel der Referenz
+    pub crew: Option<CrewData>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrewData {
+    pub mass: f64,
+    /// Hebel nach Luv, m
+    pub arm: f64,
+}
+
+/// Waagerechte Flügel an der Kielspitze
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WingData {
+    /// Spannweite beider Flügel zusammen, m
+    pub span: f64,
+    pub chord: f64,
+    /// effektive durch geometrische Kielspannweite, siehe tools/wing_keel.py
+    pub span_factor: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -49,6 +70,12 @@ pub struct FoilData {
     pub chord_tip: f64,
     pub span: f64,
     pub thickness_ratio: f64,
+    /// Mitte der Spitze hinter der Mitte der Wurzel, m
+    #[serde(default)]
+    pub sweep: f64,
+    /// Verdrängung, m³; ohne Angabe die Formel der Referenz
+    pub volume: Option<f64>,
+    pub wings: Option<WingData>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
