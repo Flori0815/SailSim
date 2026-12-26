@@ -52,7 +52,8 @@ export function fromHash(hash: string): Route | null {
   const q = new URLSearchParams(hash.slice(1));
   const code = q.get("route");
   if (code === null) return null;
-  const legs = code.split("_").map((part) => {
+  // Der Unterstrich steht auch in Segelnamen wie reff1_fock80, ein Abschnitt beginnt aber immer mit der Uhrzeit
+  const legs = code.split(/_(?=\d)/).map((part) => {
     const v = part.split(",");
     const leg = Object.fromEntries(FIELDS.map((f, i) => [f, f === "sail" ? v[i] : v[i] ? Number(v[i]) : NaN])) as unknown as Leg;
     if (v.length !== FIELDS.length || !Object.hasOwn(SAILS, leg.sail) || FIELDS.some((f) => f !== "sail" && !Number.isFinite(leg[f]))) throw new Error("Der Link zur Route ist unvollständig");

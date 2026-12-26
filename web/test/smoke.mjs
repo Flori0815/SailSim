@@ -277,6 +277,22 @@ async function route() {
   await t.until("abgefallen", async () => Math.abs((await t.gauge("twa")) - 45) < 3);
   assert.deepEqual(t.errors, []);
   await t.close();
+  // Jede Segelstellung des Planers kommt an, auch mit Unterstrich im Namen
+  const sails = ["voll", "reff1", "reff1_fock80", "reff2_fock80", "reff2_fock60", "reff2_fock40", "code0", "fock", "motor"];
+  const each = await open({}, "localhost", link(sails.map((s) => `1782900000,1782903600,${s},14,270,20,-60,0,3,280,0,0,6,6,18`).join("_")));
+  const names = [];
+  for (let i = 1; i <= sails.length; i++) {
+    const text = await each.page.locator("#leg").innerText();
+    assert.match(text, new RegExp(`Abschnitt ${i} von ${sails.length}`));
+    names.push(text.match(/· (.*)/)[1]);
+    if (i < sails.length) await each.click("Nächster ›");
+  }
+  assert.deepEqual(names, ["Groß voll, Fock", "1. Reff, Fock voll", "1. Reff, Fock 80 %", "2. Reff, Fock 80 %", "2. Reff, Fock 60 %", "2. Reff, Fock 40 %", "Groß voll, Code 0", "Nur Fock", "Motor"]);
+  // Weiterblättern schreibt die Adresse neu, auch die muss sich wieder öffnen lassen
+  await each.page.reload();
+  await each.page.getByText(`Abschnitt ${sails.length} von ${sails.length}`).waitFor();
+  assert.deepEqual(each.errors, []);
+  await each.close();
   const bad = await open({}, "localhost", link("1,2,anderes"));
   await bad.page.getByText("Der Link zur Route ist unvollständig").waitFor();
   assert.equal(await bad.page.locator("#leg").count(), 0);
