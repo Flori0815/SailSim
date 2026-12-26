@@ -1,4 +1,4 @@
-//! Groß und Fock als gemeinsame Traglinie (Stufe B, Plan 5.4).
+//! Groß, Fock und Code 0 als gemeinsame Traglinie (Stufe B, Plan 5.4).
 //!
 //! Winkel in Körperebenen quer zum Mast: 0 = nach achtern, positiv = nach
 //! Steuerbord. Ein Baum bei −20° steht also nach Backbord, der Wind von Steuerbord
@@ -13,18 +13,19 @@
 //! Traglinie je Segel gerade und senkrecht, auch beim geneigten Vorliek der Fock;
 //! Wasserfläche als Spiegel senkrecht zum Mast (auch gekrängt); kein Mast, kein
 //! Rigg, keine Abdeckung durch den abgelösten Nachlauf des anderen Segels.
-use crate::boat::Boat;
+use crate::boat::{Boat, Code0Data};
 use crate::control::wrap;
 use crate::foil::polar::SailPolar;
 use crate::foil::strips::horseshoe;
 use crate::math::*;
 use crate::units::{DEG, MU_AIR, RHO_AIR};
-use core::f64::consts::PI;
+use core::f64::consts::{FRAC_1_SQRT_2, PI};
 use libm::{atan2, cos, sin};
 
 pub const PER_SAIL: usize = 15;
-/// Groß, dann Fock
-pub const N_SAIL: usize = 2 * PER_SAIL;
+/// Groß, Fock, Code 0
+pub const SAILS: usize = 3;
+pub const N_SAIL: usize = SAILS * PER_SAIL;
 pub type SailGamma = [f64; N_SAIL];
 
 /// Stellzeit des Baums, s. Setzung, wirkt nur in Manövern.
@@ -48,20 +49,60 @@ fn curvature(gamma: &SailGamma, i: usize) -> f64 {
     low + if k + 1 < PER_SAIL { gamma[i + 1] - gamma[i] } else { 0.0 }
 }
 
-/// Trimm je Segel: Groß, Fock
+/// Der Code 0 steht dicht vor der Fock: Abstand weit unter der Sehne. Ein einzelner
+/// Wirbel je Sehne wirkt dort viel zu stark. Zwischen ihm und den anderen Segeln ist die
+/// Zirkulation deshalb nach der dünnen Platte verteilt (Glauert): Stelle x = ½(1 − cos θ),
+/// Gewicht der Belegung (1 + cos θ)/n, Gewicht für den Anstellwinkel (1 − cos θ)/n,
+/// θ in der Mitte von n gleichen Teilen. Hier n = 2: cos 45° = 0,7071.
+const CHORDWISE: [(f64, f64, f64); 2] = [
+    (0.5 * (1.0 - FRAC_1_SQRT_2), 0.5 * (1.0 + FRAC_1_SQRT_2), 0.5 * (1.0 - FRAC_1_SQRT_2)),
+    (0.5 * (1.0 + FRAC_1_SQRT_2), 0.5 * (1.0 - FRAC_1_SQRT_2), 0.5 * (1.0 + FRAC_1_SQRT_2)),
+];
+
+/// Kleiner eingerollt gilt ein Segel als weggenommen (1 % der Fläche). Setzung.
+const FURLED: f64 = 0.1;
+
+/// Was steht: jeder Anteil ist das Längenverhältnis zum vollen Segel, die Fläche
+/// geht mit dem Quadrat. Rollen nimmt einen Streifen parallel zum Vorliek weg; vom
+/// Dreieck bleibt ein ähnliches Dreieck mit dem Unterliek an der alten Stelle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SailSet {
+    /// Groß gerefft: verbliebenes Vorliek
+    pub main: f64,
+    /// Überlappung der Fock, nur für `RED` der Referenz
+    pub overlap: f64,
+    /// Fock und Code 0 ausgerollt, 0 = weg
+    pub jib: f64,
+    pub code0: f64,
+}
+
+impl Default for SailSet {
+    fn default() -> Self {
+        Self { main: 1.0, overlap: 1.0, jib: 1.0, code0: 0.0 }
+    }
+}
+
+/// RED der Referenz: 2 -> 1 verkleinert die Fock, 1 -> 0,5 refft das Groß
+impl From<f64> for SailSet {
+    fn from(red: f64) -> Self {
+        Self { main: red.min(1.0), overlap: (red - 1.0).max(0.0), ..Self::default() }
+    }
+}
+
+/// Trimm je Segel: Groß, Fock, Code 0
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SailTrim {
     /// größter Winkel am Unterliek, den die Schot zulässt, rad
-    pub sheet: [f64; 2],
+    pub sheet: [f64; SAILS],
     /// Öffnung nach Lee vom Unterliek bis zum Kopf, rad
-    pub twist: [f64; 2],
+    pub twist: [f64; SAILS],
     /// Wölbung in Sehnenlängen
-    pub camber: [f64; 2],
+    pub camber: [f64; SAILS],
 }
 
 impl Default for SailTrim {
     fn default() -> Self {
-        Self { sheet: [10.0 * DEG, 14.0 * DEG], twist: [10.0 * DEG; 2], camber: [0.10, 0.12] }
+        Self { sheet: [10.0 * DEG, 14.0 * DEG, 14.0 * DEG], twist: [10.0 * DEG; SAILS], camber: [0.10, 0.12, 0.12] }
     }
 }
 
@@ -101,19 +142,21 @@ pub struct Sails {
 #[derive(Clone, Debug)]
 pub struct Rig {
     strips: [Strip; N_SAIL],
+    /// steht das Segel?
+    on: [bool; SAILS],
     /// Auftriebsrichtung zur mittleren Anströmung (x, y)
     lift: [f64; 2],
     /// Abwind im selben Segel je Zirkulation, 1/m
     own: [[f64; PER_SAIL]; N_SAIL],
-    /// Einfluss des anderen Segels bei ¼ und ¾ Sehne, (x, y) je Zirkulation
-    other: [[[[f64; 2]; PER_SAIL]; N_SAIL]; 2],
+    /// Einfluss der anderen Segel bei ¼ und ¾ Sehne, (x, y) je Zirkulation
+    other: [[[[f64; 2]; N_SAIL]; N_SAIL]; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct SailLoads {
-    pub load: [Vec6; 2],
+    pub load: [Vec6; SAILS],
     pub gamma_rate: SailGamma,
-    pub boom_rate: [f64; 2],
+    pub boom_rate: [f64; SAILS],
 }
 
 impl Sails {
@@ -129,22 +172,40 @@ impl Sails {
 
     pub fn with_polar(boat: &Boat, polar: SailPolar) -> Self {
         let mut s = Self { boat: boat.clone(), mast_x: 0.0, sealed: true, polar };
-        let strips = s.strips(2.0);
+        let strips = s.strips(&SailSet::default());
         let area: f64 = strips.iter().map(|s| s.chord * s.dz).sum();
         let mx: f64 = strips.iter().map(|s| s.chord * s.dz * (s.luff - 0.5 * s.chord)).sum();
         s.mast_x = boat.dynamics.sail_x - mx / area;
         s
     }
 
-    /// Segelschnitt wie die Flächenformeln der Referenz (`Aero::plan`): RED 2 -> 1
-    /// verkleinert die Fock, darunter refft das Groß.
-    fn strips(&self, red: f64) -> [Strip; N_SAIL] {
+    fn standing(&self, set: &SailSet) -> [bool; SAILS] {
+        [true, set.jib > FURLED, set.code0 > FURLED && self.boat.code0.is_some()]
+    }
+
+    /// Segelschnitt, Groß und Fock wie die Flächenformeln der Referenz (`Aero::plan`).
+    /// Weggenommene Segel haben die Sehne null.
+    fn strips(&self, set: &SailSet) -> [Strip; N_SAIL] {
         let (m, j) = (&self.boat.main, &self.boat.jib);
-        let (ftj, rfm) = ((red - 1.0).max(0.0), red.min(1.0));
-        let lpg = j.lpg.min(j.j) + (j.lpg - j.j).max(0.0) * ftj;
+        let rfm = set.main;
+        let lpg = j.lpg.min(j.j) + (j.lpg - j.j).max(0.0) * set.overlap;
+        let on = self.standing(set);
+        let zero = self.boat.code0.unwrap_or(Code0Data {
+            area: 1.0,
+            tack_x: self.mast_x + 1.0,
+            tack: 0.0,
+            head: 1.0,
+            mid_girth: 0.5,
+        });
         core::array::from_fn(|k| {
-            let main = k < PER_SAIL;
-            let (foot, span) = if main { (j.hbi + m.boom_above_deck, m.p * rfm) } else { (j.hbi, j.i) };
+            let sail = k / PER_SAIL;
+            // ausgerollter Anteil
+            let out = [1.0, set.jib, set.code0][sail].max(FURLED);
+            let (foot, span) = match sail {
+                0 => (j.hbi + m.boom_above_deck, m.p * rfm),
+                1 => (j.hbi, j.i * out),
+                _ => (zero.tack, (zero.head - zero.tack) * out),
+            };
             // Kanten an Kopf und Unterliek um ein Viertel Streifen eingerückt, siehe foil/strips.rs
             let n = PER_SAIL as f64;
             let dz = span / (n + 0.5);
@@ -152,45 +213,80 @@ impl Sails {
             let low = foot + dz * (i + 0.25);
             let s = (i + 0.75) / (n + 0.5);
             // Achterliek des Groß: Dreieck plus Parabel, Fläche ½PE(1 + roach)
-            let chord =
-                if main { m.e * rfm * ((1.0 - s) + 3.0 * m.roach * s * (1.0 - s)) } else { j.j.max(lpg) * (1.0 - s) };
-            let luff = self.mast_x + if main { 0.0 } else { j.j * (1.0 - s) };
+            let chord = match sail {
+                0 => m.e * rfm * ((1.0 - s) + 3.0 * m.roach * s * (1.0 - s)),
+                1 => j.j.max(lpg) * out * (1.0 - s),
+                _ => zero.foot() * out * ((1.0 - s) + 3.0 * zero.roach() * s * (1.0 - s)),
+            };
+            let chord = if on[sail] { chord } else { 0.0 };
+            let luff = match sail {
+                0 => self.mast_x,
+                1 => self.mast_x + j.j * (1.0 - s * out),
+                _ => zero.tack_x + (self.mast_x - zero.tack_x) * s * out,
+            };
             let bottom = if self.sealed && k == PER_SAIL { 0.0 } else { low };
             Strip { luff, height: low + 0.5 * dz, chord, dz: span / n, edges: [bottom, low + dz], s }
         })
     }
 
     /// `flow`: Luftgeschwindigkeit gegenüber einem Körperpunkt, Körperachsen
-    pub fn rig(&self, red: f64, boom: &[f64; 2], trim: &SailTrim, flow: impl Fn(Vec3) -> Vec3) -> Rig {
-        let strips = self.strips(red);
+    pub fn rig(
+        &self,
+        set: impl Into<SailSet>,
+        boom: &[f64; SAILS],
+        trim: &SailTrim,
+        flow: impl Fn(Vec3) -> Vec3,
+    ) -> Rig {
+        let set = set.into();
+        let (strips, on) = (self.strips(&set), self.standing(&set));
         let mean = mean_flow(&strips, &flow);
         let v = (mean.x * mean.x + mean.y * mean.y).sqrt();
         let wake = if v > 1e-9 { Vec3::new(mean.x / v, mean.y / v, 0.0) } else { -Vec3::X };
         let angles = chord_angles(&strips, boom, trim, &flow);
         let own = core::array::from_fn(|i| {
+            if !on[i / PER_SAIL] {
+                return [0.0; PER_SAIL];
+            }
             core::array::from_fn(|j| {
                 let e = strips[i - i % PER_SAIL + j].edges;
                 let z = strips[i].height;
                 horseshoe(0.0, z, e[0], e[1], 0.0) + horseshoe(0.0, z, -e[1], -e[0], 0.0)
             })
         });
-        let other = [0.25, 0.75].map(|at| {
+        // Wirbelstreifen j an einem Punkt, mit Spiegelbild
+        let at_point = |p: Vec3, s: &Strip, q: Vec3| {
+            let end = |h: f64| Vec3::new(q.x, q.y, -h);
+            let core = 0.5 * s.dz;
+            // von oben nach unten durchlaufen: positive Zirkulation dreht um +z
+            let a = induced(p, end(s.edges[1]), end(s.edges[0]), wake, core);
+            let b = induced(p, end(-s.edges[0]), end(-s.edges[1]), wake, core);
+            [a.x + b.x, a.y + b.y]
+        };
+        let other = [0, 1].map(|kind| {
             core::array::from_fn(|i| {
-                let p = on_chord(&strips[i], angles[i], at);
-                core::array::from_fn(|j| {
-                    let k = if i < PER_SAIL { PER_SAIL + j } else { j };
-                    let s = &strips[k];
-                    let q = on_chord(s, angles[k], 0.25);
-                    let end = |h: f64| Vec3::new(q.x, q.y, -h);
-                    let core = 0.5 * s.dz;
-                    // von oben nach unten durchlaufen: positive Zirkulation dreht um +z
-                    let a = induced(p, end(s.edges[1]), end(s.edges[0]), wake, core);
-                    let b = induced(p, end(-s.edges[0]), end(-s.edges[1]), wake, core);
-                    [a.x + b.x, a.y + b.y]
+                core::array::from_fn(|k| {
+                    let pair = [i / PER_SAIL, k / PER_SAIL];
+                    if pair[0] == pair[1] || !on[pair[0]] || !on[pair[1]] {
+                        return [0.0; 2];
+                    }
+                    let source = |x: f64| on_chord(&strips[k], angles[k], x);
+                    let target = |x: f64| on_chord(&strips[i], angles[i], x);
+                    if !pair.contains(&2) {
+                        return at_point(target([0.25, 0.75][kind]), &strips[k], source(0.25));
+                    }
+                    let mut v = [0.0; 2];
+                    for (x, bound, control) in CHORDWISE {
+                        for (y, w, _) in CHORDWISE {
+                            let a = at_point(target(x), &strips[k], source(y));
+                            let w = w * [bound, control][kind];
+                            v = [v[0] + w * a[0], v[1] + w * a[1]];
+                        }
+                    }
+                    v
                 })
             })
         });
-        Rig { strips, lift: [wake.y, -wake.x], own, other }
+        Rig { strips, on, lift: [wake.y, -wake.x], own, other }
     }
 
     /// Lasten um O, Änderung von Zirkulation und Baumwinkel
@@ -198,24 +294,31 @@ impl Sails {
         &self,
         rig: &Rig,
         gamma: &SailGamma,
-        boom: &[f64; 2],
+        boom: &[f64; SAILS],
         trim: &SailTrim,
         flow: impl Fn(Vec3) -> Vec3,
         min_tau: f64,
     ) -> SailLoads {
-        let mut out = SailLoads { load: [[0.0; 6]; 2], gamma_rate: [0.0; N_SAIL], boom_rate: [0.0; 2] };
+        let mut out = SailLoads { load: [[0.0; 6]; SAILS], gamma_rate: [0.0; N_SAIL], boom_rate: [0.0; SAILS] };
         let angles = chord_angles(&rig.strips, boom, trim, &flow);
         for (i, s) in rig.strips.iter().enumerate() {
             let sail = i / PER_SAIL;
-            let (mine, theirs) = if sail == 0 { gamma.split_at(PER_SAIL) } else { swap(gamma.split_at(PER_SAIL)) };
+            if !rig.on[sail] {
+                out.gamma_rate[i] = -gamma[i] / min_tau;
+                continue;
+            }
+            let mine = &gamma[sail * PER_SAIL..(sail + 1) * PER_SAIL];
             let pos = on_chord(s, angles[i], 0.25);
             let w: f64 = rig.own[i].iter().zip(mine).map(|(a, g)| a * g).sum();
             let free = flow(pos);
             let at = |k: usize| {
                 let mut v = [free.x - w * rig.lift[0], free.y - w * rig.lift[1]];
-                for (a, g) in rig.other[k][i].iter().zip(theirs) {
-                    v[0] += a[0] * g;
-                    v[1] += a[1] * g;
+                for other in (0..SAILS).filter(|o| *o != sail && rig.on[*o]) {
+                    let range = other * PER_SAIL..(other + 1) * PER_SAIL;
+                    for (a, g) in rig.other[k][i][range.clone()].iter().zip(&gamma[range]) {
+                        v[0] += a[0] * g;
+                        v[1] += a[1] * g;
+                    }
                 }
                 v
             };
@@ -238,7 +341,7 @@ impl Sails {
             m.z += half * speed * s.chord * cm;
             out.load[sail] = add6(&out.load[sail], &join(f, m));
         }
-        for k in 0..2 {
+        for k in 0..SAILS {
             // Wind drückt den Baum nach Lee, bis die Schot steht. Beim Wechsel der
             // Windseite schwenkt er stetig hinüber.
             let (dir, v) = sail_flow(&rig.strips, k, &flow);
@@ -255,7 +358,7 @@ impl Sails {
         &self,
         rig: &Rig,
         gamma: &mut SailGamma,
-        boom: &[f64; 2],
+        boom: &[f64; SAILS],
         trim: &SailTrim,
         flow: impl Fn(Vec3) -> Vec3,
     ) -> Option<()> {
@@ -266,19 +369,22 @@ impl Sails {
             if i / PER_SAIL == j / PER_SAIL {
                 rig.lift.map(|l| -l * rig.own[i][j % PER_SAIL])
             } else {
-                rig.other[1][i][j % PER_SAIL]
+                rig.other[1][i][j]
             }
         };
+        // ohne Code 0 bleibt dessen Block weg, das spart zwei Drittel der Rechnung
+        let n = if rig.on[2] { N_SAIL } else { 2 * PER_SAIL };
+        gamma[n..].fill(0.0);
         let (mut step, mut before) = (1.0, f64::MAX);
         // Bricht ab, wenn der Fehler sich 25 Schritte lang nicht halbiert
         let (mut goal, mut stuck) = (f64::MAX, 0);
         while stuck < 25 {
             let mut m = [[0.0; N_SAIL]; N_SAIL];
             let mut miss = [0.0; N_SAIL];
-            for i in 0..N_SAIL {
+            for i in 0..n {
                 let s = &rig.strips[i];
                 let (mut x, mut y) = (free[i].x, free[i].y);
-                for (j, g) in gamma.iter().enumerate() {
+                for (j, g) in gamma.iter().enumerate().take(n) {
                     let e = effect(i, j);
                     (x, y) = (x + e[0] * g, y + e[1] * g);
                 }
@@ -290,7 +396,7 @@ impl Sails {
                 let mu = viscosity(slope, s);
                 let c0 = cl(alpha);
                 miss[i] = 0.5 * v * s.chord * c0 + mu * curvature(gamma, i) - gamma[i];
-                for (j, m) in m[i].iter_mut().enumerate() {
+                for (j, m) in m[i].iter_mut().enumerate().take(n) {
                     let e = effect(i, j);
                     let (da, dv) = ((y * e[0] - x * e[1]) / (v * v), (x * e[0] + y * e[1]) / v);
                     *m = -0.5 * s.chord * (v * slope * da + c0 * dv);
@@ -311,15 +417,15 @@ impl Sails {
             before = size;
             (goal, stuck) = if size < goal { (0.5 * size, 0) } else { (goal, stuck + 1) };
             (0..N_SAIL).for_each(|i| m[i][i] += 1.0 / step);
-            let d = solve(&m, &miss);
-            (0..N_SAIL).for_each(|i| gamma[i] += d[i]);
+            let d = solve_lead(&m, &miss, n);
+            (0..n).for_each(|i| gamma[i] += d[i]);
         }
         None
     }
 
     /// Ruhelage der Bäume, wenn der Wind von vorn bis achterlich steht
-    pub fn boom_rest(&self, red: f64, trim: &SailTrim, flow: impl Fn(Vec3) -> Vec3) -> [f64; 2] {
-        let strips = self.strips(red);
+    pub fn boom_rest(&self, set: impl Into<SailSet>, trim: &SailTrim, flow: impl Fn(Vec3) -> Vec3) -> [f64; SAILS] {
+        let strips = self.strips(&set.into());
         core::array::from_fn(|k| sail_flow(&strips, k, &flow).0.clamp(-trim.sheet[k], trim.sheet[k]))
     }
 
@@ -327,26 +433,22 @@ impl Sails {
     /// Zirkulation
     pub fn shape(
         &self,
-        red: f64,
+        set: impl Into<SailSet>,
         gamma: &SailGamma,
-        boom: &[f64; 2],
+        boom: &[f64; SAILS],
         trim: &SailTrim,
         flow: impl Fn(Vec3) -> Vec3,
     ) -> Vec<[f64; 5]> {
-        let strips = self.strips(red);
+        let strips = self.strips(&set.into());
         let angles = chord_angles(&strips, boom, trim, &flow);
         (0..N_SAIL).map(|i| [strips[i].luff, strips[i].height, strips[i].chord, angles[i], gamma[i]]).collect()
     }
 
-    /// Fläche Groß und Fock
-    pub fn areas(&self, red: f64) -> [f64; 2] {
-        let s = self.strips(red);
-        [0, 1].map(|k| s[k * PER_SAIL..(k + 1) * PER_SAIL].iter().map(|s| s.chord * s.dz).sum())
+    /// Fläche je Segel
+    pub fn areas(&self, set: impl Into<SailSet>) -> [f64; SAILS] {
+        let s = self.strips(&set.into());
+        [0, 1, 2].map(|k| s[k * PER_SAIL..(k + 1) * PER_SAIL].iter().map(|s| s.chord * s.dz).sum())
     }
-}
-
-fn swap<T>((a, b): (T, T)) -> (T, T) {
-    (b, a)
 }
 
 /// Flächengewichtetes Mittel der ungestörten Anströmung
@@ -361,7 +463,9 @@ fn mean_flow(strips: &[Strip], flow: &impl Fn(Vec3) -> Vec3) -> Vec3 {
 
 /// Richtung und Betrag der Anströmung eines Segels
 fn sail_flow(strips: &[Strip; N_SAIL], sail: usize, flow: &impl Fn(Vec3) -> Vec3) -> (f64, f64) {
-    let v = mean_flow(&strips[sail * PER_SAIL..(sail + 1) * PER_SAIL], flow);
+    let own = &strips[sail * PER_SAIL..(sail + 1) * PER_SAIL];
+    // ein weggenommenes Segel hat keine Fläche: Anströmung in halber Höhe
+    let v = if own[0].chord > 0.0 { mean_flow(own, flow) } else { flow(on_chord(&own[PER_SAIL / 2], 0.0, 0.0)) };
     (atan2(v.y, -v.x), (v.x * v.x + v.y * v.y).sqrt())
 }
 
@@ -369,11 +473,11 @@ fn sail_flow(strips: &[Strip; N_SAIL], sail: usize, flow: &impl Fn(Vec3) -> Vec3
 /// Lee; ein killendes Segel (unter 5° Anstellung am Baum) hat keinen Twist.
 fn chord_angles(
     strips: &[Strip; N_SAIL],
-    boom: &[f64; 2],
+    boom: &[f64; SAILS],
     trim: &SailTrim,
     flow: &impl Fn(Vec3) -> Vec3,
 ) -> [f64; N_SAIL] {
-    let open: [f64; 2] = core::array::from_fn(|k| {
+    let open: [f64; SAILS] = core::array::from_fn(|k| {
         let load = sin(sail_flow(strips, k, flow).0 - boom[k]) / sin(5.0 * DEG);
         trim.twist[k] * load.clamp(-1.0, 1.0)
     });
@@ -404,25 +508,37 @@ fn induced(p: Vec3, a: Vec3, b: Vec3, d: Vec3, core: f64) -> Vec3 {
 pub fn trefftz_drag(rig: &Rig, gamma: &SailGamma, trim_boom: [f64; N_SAIL]) -> f64 {
     let wake = Vec3::new(-rig.lift[1], rig.lift[0], 0.0);
     let lift = Vec3::new(rig.lift[0], rig.lift[1], 0.0);
-    let at = |i: usize| {
-        let q = on_chord(&rig.strips[i], trim_boom[i], 0.25);
+    let at = |i: usize, x: f64| {
+        let q = on_chord(&rig.strips[i], trim_boom[i], x);
         // in der Ebene quer zum Nachlauf
         q - wake * q.dot(wake)
     };
     let mut drag = 0.0;
-    for i in 0..N_SAIL {
-        let p = at(i);
-        for j in 0..N_SAIL {
+    let standing = |i: &usize| rig.on[i / PER_SAIL];
+    for i in (0..N_SAIL).filter(standing) {
+        for j in (0..N_SAIL).filter(standing) {
             let e = rig.strips[j].edges;
-            // Innerhalb eines Segels gerade Traglinie wie im Modell
-            let q = if i / PER_SAIL == j / PER_SAIL { p } else { at(j) };
-            for (top, low) in [(e[1], e[0]), (-e[0], -e[1])] {
-                // zwei beidseitig unendliche Wirbel: doppelt so stark wie halbunendliche
-                let line = |h: f64| {
-                    let r = p - Vec3::new(q.x, q.y, -h);
-                    wake.cross(r) * (1.0 / (2.0 * PI * r.dot(r)))
-                };
-                drag -= 0.5 * RHO_AIR * gamma[i] * gamma[j] * (line(low) - line(top)).dot(lift) * rig.strips[i].dz;
+            // Gleiche Verteilung über die Sehne wie im Modell; innerhalb eines Segels
+            // eine gerade Traglinie
+            let lump = [(0.25, 1.0, 1.0)];
+            let (own, spread) = (i / PER_SAIL == j / PER_SAIL, i / PER_SAIL == 2 || j / PER_SAIL == 2);
+            // gleicher Wirbelkern wie in `rig`
+            let core = if own { 0.0 } else { 0.5 * rig.strips[j].dz };
+            let stations: &[(f64, f64, f64)] = if spread && !own { &CHORDWISE } else { &lump };
+            for (x, a, _) in stations {
+                for (y, b, _) in stations {
+                    let p = at(i, *x);
+                    let q = if own { p } else { at(j, *y) };
+                    for (top, low) in [(e[1], e[0]), (-e[0], -e[1])] {
+                        // zwei beidseitig unendliche Wirbel: doppelt so stark wie halbunendliche
+                        let line = |h: f64| {
+                            let r = p - Vec3::new(q.x, q.y, -h);
+                            wake.cross(r) * (1.0 / (2.0 * PI * (r.dot(r) + core * core)))
+                        };
+                        let w = (line(low) - line(top)).dot(lift);
+                        drag -= 0.5 * RHO_AIR * gamma[i] * gamma[j] * a * b * w * rig.strips[i].dz;
+                    }
+                }
             }
         }
     }

@@ -1,3 +1,5 @@
+export type Triple = [number, number, number];
+
 /** Nachrichten zwischen Oberfläche und Physik-Worker. Winkel in Grad, Wind in Knoten. */
 export interface Controls {
   helm: "auto" | "hand";
@@ -7,13 +9,18 @@ export interface Controls {
   rudder: number;
   /** Trimm folgt den optimierten Werten aus M4 */
   assist: boolean;
-  /** Groß, Fock */
-  sheet: [number, number];
-  twist: [number, number];
+  /** Groß, Fock, Code 0 */
+  sheet: Triple;
+  twist: Triple;
   /** Prozent der Sehne */
-  camber: [number, number];
-  /** 2 = volle Segel, 1 = kleinste Fock, darunter gerefftes Groß */
-  red: number;
+  camber: Triple;
+  /** Bindereff im Groß: 0 = voll, sonst Nummer des Reffs */
+  reef: number;
+  /** Fock ausgerollt, 0…1 */
+  jib: number;
+  code0: boolean;
+  /** Fock bleibt hinter dem Code 0 stehen */
+  keepJib: boolean;
   tws: number;
   /** Richtung, aus der der Wind kommt */
   twd: number;
@@ -32,6 +39,27 @@ export const DEEP = 50;
 /** Kürzeste Periode zu einer Wellenhöhe: Steilheit Hs/Wellenlänge höchstens 1/20 (Setzung) */
 export const steepest = (hs: number) => Math.sqrt((2 * Math.PI * 20 * hs) / 9.81);
 
+/** Regler beim Öffnen der Seite */
+export const START: Controls = {
+  helm: "auto",
+  course: 310,
+  rudder: 0,
+  assist: true,
+  sheet: [5, 11, 14],
+  twist: [12, 15, 12],
+  camber: [12, 12, 12],
+  reef: 0,
+  jib: 1,
+  code0: false,
+  keepJib: false,
+  tws: 10,
+  twd: 0,
+  hs: 0,
+  tp: 4,
+  sea: 0,
+  depth: DEEP,
+};
+
 /** Boot aus der Adresse, `?boot=obrigado` */
 export const BOATS: [string, string][] = [["YD-41", "yd41"], ["Obrigado", "obrigado"]];
 
@@ -44,6 +72,14 @@ export type ToWorker =
   | { type: "enable"; index: number; on: boolean }
   | { type: "bench" };
 
+export interface Rig {
+  /** Mast, Baumhöhe, Topp, Baumlänge, J, Fock unten und oben, Ruder, siehe `WasmSim.rig` */
+  lines: Float64Array;
+  reefs: number[];
+  /** Hals vor O, Höhe Hals und Kopf, Unterliek; leer ohne Code 0 */
+  code0: number[];
+}
+
 export interface Hull {
   vertices: Float64Array;
   triangles: Uint32Array;
@@ -52,8 +88,8 @@ export interface Hull {
 }
 
 export type FromWorker =
-  | { type: "ready"; fields: string[]; hull: Hull; rig: Float64Array }
-  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; rate: number }
+  | { type: "ready"; fields: string[]; hull: Hull; rig: Rig }
+  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; set: number[]; rate: number }
   | { type: "bench"; factor: number; fine: number }
   | { type: "diverged" }
   | { type: "error"; message: string };

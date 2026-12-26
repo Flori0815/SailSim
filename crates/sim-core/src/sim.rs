@@ -1,6 +1,6 @@
 //! Zeitschritt und Kraftbilanz je Komponente.
 use crate::aero::orc::{Aero, AeroForces};
-use crate::aero::strips::{Rig, SailGamma, SailTrim, Sails, N_SAIL};
+use crate::aero::strips::{Rig, SailGamma, SailSet, SailTrim, Sails, N_SAIL, SAILS};
 use crate::boat::Boat;
 use crate::body::*;
 use crate::control::{autopilot, ideal_helm_yaw_rate};
@@ -70,9 +70,10 @@ pub enum Component {
     Jib,
     Diffraction,
     Propulsion,
+    Code0,
 }
 
-pub const N_COMP: usize = 21;
+pub const N_COMP: usize = 22;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
@@ -104,6 +105,7 @@ impl Component {
         Self::Jib,
         Self::Diffraction,
         Self::Propulsion,
+        Self::Code0,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -128,6 +130,7 @@ impl Component {
             Self::Jib => "Fock (Streifen)",
             Self::Diffraction => "Beugung der Wellen",
             Self::Propulsion => "Propeller, Welle, Bugstrahltunnel",
+            Self::Code0 => "Code 0 (Streifen)",
         }
     }
 }
@@ -372,15 +375,36 @@ pub struct Controls {
     pub flat: f64,
     /// Reffgrad: 2 = voll, 1 = kleinste Fock, darunter gerefftes Groß
     pub red: f64,
+    /// Bindereff im Groß: verbliebenes Vorliek, wirkt zusätzlich zu `red`
+    pub reef: f64,
+    /// Fock und Code 0 ausgerollt, 1 = ganz, 0 = weg
+    pub furl: f64,
+    pub code0: f64,
     /// Trimm der Segelstreifen; `flat` wirkt dort nicht
     pub trim: SailTrim,
     /// Sollkurs der Bahn durchs Wasser, rad
     pub course: f64,
 }
 
+impl Controls {
+    pub fn sail_set(&self) -> SailSet {
+        let r = SailSet::from(self.red);
+        SailSet { main: r.main * self.reef, jib: self.furl, code0: self.code0, ..r }
+    }
+}
+
 impl Default for Controls {
     fn default() -> Self {
-        Self { helm: Helm::Course, flat: 1.0, red: 2.0, trim: SailTrim::default(), course: 0.0 }
+        Self {
+            helm: Helm::Course,
+            flat: 1.0,
+            red: 2.0,
+            reef: 1.0,
+            furl: 1.0,
+            code0: 0.0,
+            trim: SailTrim::default(),
+            course: 0.0,
+        }
     }
 }
 
@@ -410,7 +434,7 @@ pub struct Output {
     pub rudder_rate: f64,
     pub pilot_rate: f64,
     pub sail_rate: SailGamma,
-    pub boom_rate: [f64; 2],
+    pub boom_rate: [f64; SAILS],
     pub memory_rate: Memory,
     pub slow_rate: [f64; 2],
 }
@@ -498,7 +522,7 @@ impl Sim {
     /// Rigg und Wirbeleinfluss zum jetzigen Zustand
     pub fn rig(&self, wind: &impl WindField) -> Option<Rig> {
         let (s, c) = (&self.state, &self.controls);
-        Some(self.yacht.sails.as_ref()?.rig(c.red, &s.boom, &c.trim, air_flow(s, self.time, wind)))
+        Some(self.yacht.sails.as_ref()?.rig(c.sail_set(), &s.boom, &c.trim, air_flow(s, self.time, wind)))
     }
 
     /// Stationäre Zirkulation der Segel zum jetzigen Zustand
@@ -515,14 +539,14 @@ impl Sim {
     pub fn sail_shape(&self, wind: &impl WindField) -> Vec<[f64; 5]> {
         let (s, c) = (&self.state, &self.controls);
         let Some(sails) = &self.yacht.sails else { return vec![] };
-        sails.shape(c.red, &s.sails, &s.boom, &c.trim, air_flow(s, self.time, wind))
+        sails.shape(c.sail_set(), &s.sails, &s.boom, &c.trim, air_flow(s, self.time, wind))
     }
 
     /// Setzt die Bäume in die Lage, die Wind und Schot vorgeben
     pub fn rest_booms(&mut self, wind: &impl WindField) {
         if let Some(sails) = &self.yacht.sails {
             let c = &self.controls;
-            self.state.boom = sails.boom_rest(c.red, &c.trim, air_flow(&self.state, self.time, wind));
+            self.state.boom = sails.boom_rest(c.sail_set(), &c.trim, air_flow(&self.state, self.time, wind));
         }
     }
 
@@ -600,7 +624,7 @@ impl Sim {
         let sail_lee = (stb * cos(ref_drift) - fwd * sin(ref_drift)) * lee;
         // Wind relativ zum Boot, quer in der Mastebene. Rollen bewegt das Segel
         // nach Lee und nimmt Wind weg (Rolldämpfung).
-        let plan = y.aero.plan(self.controls.red);
+        let plan = y.aero.plan(self.controls.sail_set());
         let apparent = |z: f64| {
             let vt = wind.velocity(s.pos + Vec3::new(0.0, 0.0, -z), t);
             let rel = level(v_world - vt); // "woher"; über Grund, nicht durchs Wasser
@@ -693,13 +717,14 @@ impl Sim {
             loads[Component::Rudder as usize] = l.load[1];
             gamma_rate = l.gamma_rate;
         }
-        let (mut sail_rate, mut boom_rate) = ([0.0; N_SAIL], [0.0; 2]);
+        let (mut sail_rate, mut boom_rate) = ([0.0; N_SAIL], [0.0; SAILS]);
         if let (Some(sails), Some(rig)) = (&y.sails, rig) {
             let c = &self.controls;
             let l = sails.evaluate(rig, &s.sails, &s.boom, &c.trim, air_flow(s, t, wind), 4.0 * self.dt);
             loads[Component::Sails as usize] = [0.0; 6];
             loads[Component::Main as usize] = l.load[0];
             loads[Component::Jib as usize] = l.load[1];
+            loads[Component::Code0 as usize] = l.load[2];
             (sail_rate, boom_rate) = (l.gamma_rate, l.boom_rate);
         }
         if let (Some(fit), Some(f)) = (&y.gz_fit, &y.floating) {

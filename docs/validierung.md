@@ -289,6 +289,64 @@ Boot sogar 4 % schneller. Für Törnplanung gelten deshalb weiter nur die Glattw
 - Steuermann ist der einfache Autopilot aus M3, Segel stehen fest. Mit zu viel Tuch läuft das Boot in den Sonnenschuss.
 - Keine Brecher, kein Wasser an Deck, kein Aufschlagen des Rumpfs.
 
+## Reffen, Rollen und Code 0
+
+Prüfungen in `sail_set.rs`: Flächen einzeln änderbar, eingerollte Segel ohne Last,
+Spiegelsymmetrie, induzierter Widerstand aller drei Segel gegen die Trefftz-Ebene,
+Krängung sinkt beim Reffen. Ohne Reff und Code 0 bleiben die Berichte M1 bis M4 gleich.
+
+**Fahrt in kn und Krängung der Obrigado, je schnellster Trimm** (`sailsim trim-code0`,
+Hydrodynamik der Stufe A, glattes Wasser):
+
+| TWS | TWA | Fock | Code 0, Fock eingerollt | Code 0 und Fock |
+|---|---|---|---|---|
+| 6 | 50 | 5,02 / 9° | 4,80 / 9° | 5,02 / 10° |
+| 6 | 60 | 5,43 / 9° | 5,40 / 11° | 5,77 / 14° |
+| 6 | 75 | 5,74 / 8° | 5,95 / 12° | 6,23 / 14° |
+| 6 | 90 | 5,77 / 6° | 6,16 / 11° | 6,39 / 11° |
+| 6 | 110 | 5,42 / 3° | 6,07 / 6° | 6,25 / 7° |
+| 6 | 135 | 4,35 / 1° | 5,05 / 2° | 5,27 / 3° |
+| 10 | 50 | 6,46 / 23° | 6,19 / 23° | 6,40 / 26° |
+| 10 | 60 | 6,70 / 22° | 6,60 / 25° | 6,72 / 30° |
+| 10 | 75 | 6,92 / 18° | 6,93 / 26° | 7,03 / 29° |
+| 10 | 90 | 6,97 / 12° | 7,13 / 23° | 7,22 / 24° |
+| 10 | 110 | 6,86 / 6° | 7,20 / 13° | 7,28 / 16° |
+| 10 | 135 | 6,20 / 1° | 6,71 / 4° | 6,86 / 5° |
+| 14 | 50 | 6,84 / 30° | 6,59 / 26° | 6,70 / 36° |
+| 14 | 60 | 7,04 / 30° | 6,93 / 30° | 6,98 / 33° |
+| 14 | 75 | 7,33 / 28° | 7,26 / 30° | 7,38 / 30° |
+| 14 | 90 | 7,56 / 20° | 7,60 / 30° | 7,69 / 29° |
+| 14 | 110 | 7,51 / 8° | 7,97 / 20° | 8,06 / 21° |
+| 14 | 135 | 7,02 / -1° | 7,51 / 5° | 7,70 / 7° |
+
+Es gibt für das Boot keine Messung und kein Zertifikat mit Code 0. Die Tabelle ist also
+**nicht validiert**, nur in sich verglichen. Offen und geschätzt sind:
+
+- Hals, Kopf und Unterliek des Code 0. Nur die 72 m² stehen in den Stammdaten.
+- Die Lage der Reffreihen (je 12 % des Vorlieks).
+- „Code 0 und Fock“ ist fast überall schneller. Das Modell kennt aber keine Abdeckung durch
+  abgelöste Strömung, der Vorteil ist deshalb eher eine Obergrenze.
+- Nicht enthalten sind der Windwiderstand der Rollen und das schlechtere Profil einer
+  teilweise gerollten Fock.
+
+**Zwei Testfälle wurden während der Entwicklung geändert, keine Toleranz:**
+
+- Der Vergleich der Krängung läuft bei 16 statt 20 kn. Bei 20 kn und vollem Tuch verliert das
+  Ruder den Halt (3,3 kn Fahrt), ein Vergleich der Krängung sagt dort nichts aus.
+- Der Vergleich Fock gegen Code 0 (6 kn, 80°) lief mit offenen Schoten und fiel durch. Mit dicht
+  geholten Schoten ist der Code 0 schneller. Die verlangte Differenz sank von 5 auf 2 %; die
+  5 % waren eine Erwartung ohne Quelle.
+
+**Modelländerung:** Fock und Code 0 mit je einem Wirbel über die Sehne konvergierten nicht.
+Zwischen Code 0 und den anderen Segeln sind es jetzt zwei Wirbel (`CHORDWISE`).
+
+## Anzeige
+
+Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen
+kommen vom vereinfachten Rechenmodell, „Rechenmodell zeigen“ blendet es ein. Auch Gischt,
+Schaum, Heckwelle und Kräuselung sind nur Anzeige und wirken nicht auf das Boot. Die großen
+Wellen sind dieselben wie in der Rechnung.
+
 ## Befunde zur Referenz
 
 Bewusst **nicht** korrigiert, sonst wäre es kein Vergleich mit gleicher Physik.

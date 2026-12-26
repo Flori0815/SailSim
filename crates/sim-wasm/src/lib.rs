@@ -15,6 +15,8 @@ const N_WAVES: usize = 32;
 const SPREAD: f64 = 2.0;
 /// Änderungen blenden über: signifikante Höhe in m je Sekunde (Setzung)
 const RAMP: f64 = 0.2;
+/// Reffen und Rollen: Anteil je Sekunde. Schneller als an Bord, damit man nicht wartet (Setzung)
+const REEFING: [f64; 3] = [0.04, 0.2, 0.2];
 
 #[derive(Clone, Copy, PartialEq)]
 struct SeaState {
@@ -36,6 +38,8 @@ pub struct WasmSim {
     sea: Waves,
     /// jetzt und gewünscht
     sea_state: [SeaState; 2],
+    /// gewünscht: Groß, Fock, Code 0
+    set: [f64; 3],
 }
 
 #[wasm_bindgen]
@@ -71,6 +75,7 @@ impl WasmSim {
             wind: LogWind::from_twa(0.0, 0.0),
             sea: Waves::new(f64::INFINITY),
             sea_state: [SeaState::CALM; 2],
+            set: [1.0, 1.0, 0.0],
         })
     }
 
@@ -122,12 +127,47 @@ impl WasmSim {
         self.sim.controls = Controls { flat, red, course, ..self.sim.controls };
     }
 
-    /// Trimm der Segelstreifen, je Groß und Fock: Schot und Twist in rad, Wölbung in
+    /// Trimm der Segelstreifen, je Groß, Fock und Code 0: Schot und Twist in rad, Wölbung in
     /// Sehnenlängen
     pub fn set_trim(&mut self, sheet: &[f64], twist: &[f64], camber: &[f64]) -> Result<(), String> {
-        let two = |v: &[f64]| <[f64; 2]>::try_from(v).map_err(|_| "je zwei Werte: Groß, Fock".to_string());
-        self.sim.controls.trim = SailTrim { sheet: two(sheet)?, twist: two(twist)?, camber: two(camber)? };
+        let all = |v: &[f64]| <[f64; 3]>::try_from(v).map_err(|_| "je drei Werte: Groß, Fock, Code 0".to_string());
+        self.sim.controls.trim = SailTrim { sheet: all(sheet)?, twist: all(twist)?, camber: all(camber)? };
         Ok(())
+    }
+
+    /// Segelgarderobe: Vorliek des Groß, Fock und Code 0 ausgerollt, je 0…1. Läuft stetig dorthin
+    pub fn set_sails(&mut self, main: f64, jib: f64, code0: f64) {
+        self.set = [main, jib, code0];
+    }
+
+    /// Wie viel gerade steht: Groß, Fock, Code 0
+    pub fn sail_set(&self) -> Vec<f64> {
+        let c = &self.sim.controls;
+        vec![c.reef, c.furl, c.code0]
+    }
+
+    /// Ohne Überblenden: das Ziel gilt sofort
+    pub fn skip_reefing(&mut self) {
+        self.blend_sails(f64::INFINITY);
+    }
+
+    fn blend_sails(&mut self, seconds: f64) {
+        let c = &mut self.sim.controls;
+        for (now, (want, rate)) in
+            [&mut c.reef, &mut c.furl, &mut c.code0].into_iter().zip(self.set.iter().zip(REEFING))
+        {
+            *now += (want - *now).clamp(-rate * seconds, rate * seconds);
+        }
+    }
+
+    /// Bindereffs: verbliebenes Vorliek, vom ersten Reff an
+    pub fn reefs(&self) -> Vec<f64> {
+        self.sim.yacht.boat.main.reefs.clone()
+    }
+
+    /// Code 0: Hals vor O, Höhe Hals und Kopf, Unterliek; leer ohne Code 0
+    pub fn code0(&self) -> Vec<f64> {
+        self.sim.yacht.boat.code0.map_or(vec![], |c| vec![c.tack_x, c.tack, c.head, c.foot()])
     }
 
     /// Zeitschritt in s; Voreinstellung 5 ms
@@ -180,7 +220,7 @@ impl WasmSim {
         vec![mast, low, low + b.main.p, b.main.e, b.jib.j, b.jib.hbi, b.jib.hbi + b.jib.i, b.dynamics.rudder_x]
     }
 
-    /// Je Segelstreifen (15 Groß, 15 Fock) fünf Werte: Vorliek, Höhe, Sehne,
+    /// Je Segelstreifen (je 15 Groß, Fock, Code 0) fünf Werte: Vorliek, Höhe, Sehne,
     /// Sehnenwinkel, Zirkulation
     pub fn sails(&self) -> Vec<f64> {
         self.sim.sail_shape(&self.wind).into_iter().flatten().collect()
@@ -198,6 +238,7 @@ impl WasmSim {
 
     pub fn step(&mut self, n: u32) {
         self.blend_sea(n as f64 * self.sim.dt);
+        self.blend_sails(n as f64 * self.sim.dt);
         for _ in 0..n {
             if self.sea.waves.is_empty() {
                 self.sim.step(&FlatWater, &self.wind);

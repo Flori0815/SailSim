@@ -1,5 +1,5 @@
 //! Massenmatrix um O, Coriolis-Terme, Zwangsbedingungen, RK4.
-use crate::aero::strips::{SailGamma, N_SAIL};
+use crate::aero::strips::{SailGamma, N_SAIL, SAILS};
 use crate::foil::strips::{Gamma, N_STRIPS};
 use crate::math::*;
 use crate::seakeeping::{Memory, N_MEMORY};
@@ -20,8 +20,8 @@ pub struct State {
     pub pilot: f64,
     /// Zirkulation der Segelstreifen, m²/s
     pub sails: SailGamma,
-    /// Winkel am Unterliek, Groß und Fock, rad; positiv = nach Steuerbord
-    pub boom: [f64; 2],
+    /// Winkel am Unterliek, Groß, Fock und Code 0, rad; positiv = nach Steuerbord
+    pub boom: [f64; SAILS],
     /// Gedächtnis der abgestrahlten Wellen (M7)
     pub memory: Memory,
     /// Geglättet für Seegang: Fahrt durchs Wasser und Senkrechtgeschwindigkeit im Körper, m/s
@@ -38,7 +38,7 @@ impl Default for State {
             rudder: 0.0,
             pilot: 0.0,
             sails: [0.0; N_SAIL],
-            boom: [0.0; 2],
+            boom: [0.0; SAILS],
             memory: [0.0; N_MEMORY],
             slow: [0.0; 2],
         }
@@ -54,7 +54,7 @@ pub struct Derivative {
     pub rudder: f64,
     pub pilot: f64,
     pub sails: SailGamma,
-    pub boom: [f64; 2],
+    pub boom: [f64; SAILS],
     pub memory: Memory,
     pub slow: [f64; 2],
 }
@@ -70,7 +70,7 @@ impl State {
             rudder: 0.0,
             pilot: 0.0,
             sails: [0.0; N_SAIL],
-            boom: [0.0; 2],
+            boom: [0.0; SAILS],
             memory: [0.0; N_MEMORY],
             slow: [0.0; 2],
         }

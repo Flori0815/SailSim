@@ -26,7 +26,8 @@ async function open(options, host, query = "") {
     });
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(5000);
+  // Software-Rendering schafft wenige Bilder je Sekunde, Klicks warten darauf
+  page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -38,7 +39,7 @@ async function open(options, host, query = "") {
     page.$eval(`#g-${k}`, (e) => parseFloat(e.firstChild.data.replace("−", "-").replace(",", ".")));
   const click = (name) => page.getByRole("button", { name, exact: true }).click();
   const slide = (name, v) =>
-    page.getByRole("slider", { name }).evaluate((e, v) => {
+    page.getByRole("slider", { name, exact: true }).evaluate((e, v) => {
       e.value = v;
       e.dispatchEvent(new Event("input", { bubbles: true }));
     }, v);
@@ -132,6 +133,43 @@ async function phone() {
   await t.close();
 }
 
+/** Reffen, Fock rollen, Code 0 mit und ohne Fock */
+async function sails() {
+  const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", "?boot=obrigado");
+  const force = (name) =>
+    t.page.locator("#rows tr", { hasText: name }).evaluate((e) => (e.hidden ? 0 : parseFloat(e.lastChild.textContent.replace("−", "-").replace(".", ""))));
+  await t.slide("Stärke", 16);
+  await t.click("10×");
+  await t.page.waitForTimeout(5000);
+  const full = await t.gauge("heel");
+  await t.click("2. Reff");
+  await t.slide("Fock", 0.6);
+  await t.until("weniger Krängung", async () => (await t.gauge("heel")) < full - 8);
+  console.log(`Reffen bei 16 kn: ${full}° -> ${await t.gauge("heel")}°`);
+  await t.shot("gerefft");
+
+  await t.click("Voll");
+  await t.slide("Fock", 1);
+  await t.slide("Stärke", 8);
+  await t.slide("Sollkurs", 280);
+  await t.page.waitForTimeout(5000);
+  const jib = await t.gauge("speed");
+  await t.page.getByRole("checkbox", { name: "Code 0 setzen" }).check();
+  await t.page.waitForTimeout(6000);
+  assert.ok((await force("Code 0")) > 100 && Math.abs(await force("Fock (Streifen)")) < 1, "Code 0 zieht, Fock ist eingerollt");
+  assert.ok(await t.page.getByRole("slider", { name: "Fockschot" }).isHidden());
+  const zero = await t.gauge("speed");
+  await t.shot("code0");
+  await t.click("Fock stehen lassen");
+  await t.page.waitForTimeout(5000);
+  assert.ok(Math.abs(await force("Fock (Streifen)")) > 10, "Fock steht hinter dem Code 0");
+  await t.shot("code0-mit-fock");
+  console.log(`8 kn, TWA 80°: Fock ${jib} kn, Code 0 ${zero} kn, beide ${await t.gauge("speed")} kn`);
+  assert.ok(zero > jib);
+  assert.deepEqual(t.errors, []);
+  await t.close();
+}
+
 /** Zweites Boot über die Adresse, dazu die Lizenztexte */
 async function obrigado() {
   const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", "?boot=obrigado");
@@ -160,7 +198,18 @@ async function obrigado() {
   console.log(`Seegang 1,5 m: Krängung schwankt um ${swing.toFixed(1)}°, ${await t.gauge("speed")} kn, ${await t.page.textContent("#rate")}`);
   assert.ok(swing > 2 && swing < 60);
   assert.ok((await t.page.textContent("#rows")).includes("Beugung der Wellen"));
-  await t.shot("seegang");
+  // Bugansicht in Zeitlupe, an Bord, Rechennetz
+  await t.click("⅓×");
+  for (const [name, file] of [["Bug", "bug"], ["An Bord", "an-bord"]]) {
+    await t.click(name);
+    await t.page.waitForTimeout(3000);
+    await t.shot(file);
+  }
+  await t.page.getByRole("checkbox", { name: "Rechenmodell zeigen" }).check();
+  await t.click("Von Lee");
+  await t.page.waitForTimeout(500);
+  await t.shot("rechennetz");
+  await t.page.getByRole("checkbox", { name: "Rechenmodell zeigen" }).uncheck();
   await t.click("Rechenleistung messen");
   await t.page.waitForSelector("#bench[data-factor]", { timeout: 15000 });
   console.log(`im Seegang: ${await t.page.textContent("#bench")}`);
@@ -182,10 +231,11 @@ async function offline() {
 }
 
 try {
-  await desktop();
-  await obrigado();
-  await Promise.all([phone(), offline()]);
-  console.log("Oberfläche: alles in Ordnung");
+  // Mit Namen als Argument nur diese Teile, z. B. `node test/smoke.mjs sails`
+  const only = process.argv.slice(2);
+  const parts = { desktop, obrigado, sails, phone, offline };
+  for (const [name, part] of Object.entries(parts)) if (!only.length || only.includes(name)) await part();
+  console.log(`Oberfläche: ${only.join(", ") || "alles"} in Ordnung`);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

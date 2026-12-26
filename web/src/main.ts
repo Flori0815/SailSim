@@ -1,6 +1,6 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
-import { BOATS, DEEP, DEG, KNOT, steepest, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
-import { Scene } from "./scene";
+import { BOATS, DEEP, DEG, KNOT, START, steepest, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
+import { Scene, type View } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,22 +10,7 @@ const num = (x: number, digits = 0) => {
 };
 const compass = (a: number) => String(Math.round(((a % 360) + 360) % 360) % 360).padStart(3, "0");
 
-const controls: Controls = {
-  helm: "auto",
-  course: 310,
-  rudder: 0,
-  assist: true,
-  sheet: [5, 11],
-  twist: [12, 15],
-  camber: [12, 12],
-  red: 2,
-  tws: 10,
-  twd: 0,
-  hs: 0,
-  tp: 4,
-  sea: 0,
-  depth: DEEP,
-};
+const controls: Controls = structuredClone(START);
 
 const asked = new URLSearchParams(location.search).get("boot");
 const boat = BOATS.find(([, id]) => id === asked)?.[1] ?? BOATS[0][1];
@@ -181,7 +166,7 @@ const turn = el("button", {
   },
 });
 
-const pair = (key: keyof Trim, k: 0 | 1, label: string, range: number[], text: (v: number) => string) => {
+const pair = (key: keyof Trim, k: 0 | 1 | 2, label: string, range: number[], text: (v: number) => string) => {
   const s = slider(label, range, text, (v) => {
     // Wer selbst zieht, trimmt selbst
     if (controls.assist) {
@@ -197,10 +182,13 @@ const percent = (v: number) => `${num(v, 1)} %`;
 const trims = [
   pair("sheet", 0, "Großschot", [0, 85, 0.5], deg),
   pair("sheet", 1, "Fockschot", [8, 85, 0.5], deg),
+  pair("sheet", 2, "Schot Code 0", [10, 85, 0.5], deg),
   pair("twist", 0, "Twist Groß", [0, 30, 0.5], deg),
   pair("twist", 1, "Twist Fock", [0, 30, 0.5], deg),
+  pair("twist", 2, "Twist Code 0", [0, 30, 0.5], deg),
   pair("camber", 0, "Wölbung Groß", [4, 14, 0.5], percent),
   pair("camber", 1, "Wölbung Fock", [4, 16, 0.5], percent),
+  pair("camber", 2, "Wölbung Code 0", [4, 16, 0.5], percent),
 ];
 const assist = el("input", {
   type: "checkbox",
@@ -212,15 +200,43 @@ const assist = el("input", {
   },
 });
 const showTrim = () => trims.forEach((s) => s.show(trim[s.key][s.k]));
-const reef = slider(
-  "Segelfläche",
-  [0.5, 2, 0.05],
-  (v) => (v >= 2 ? "voll" : v > 1 ? `Fock ${num(100 * (v - 1))} %` : v === 1 ? "Fock klein" : `Groß ${num(100 * v)} %, Fock klein`),
-  (v) => ((controls.red = v), push()),
+
+const reefRow = el("div", { className: "group", role: "group", ariaLabel: "Groß" });
+const reefs = (depths: number[]) =>
+  choice(reefRow, [["Voll", 0], ...depths.map((_, i): [string, number] => [`${i + 1}. Reff`, i + 1])], controls.reef, (v) => ((controls.reef = v), push()));
+const furl = slider(
+  "Fock",
+  [0, 1, 0.05],
+  (v) => (v >= 1 ? "ganz ausgerollt" : v < 0.1 ? "eingerollt" : `${num(100 * v)} % ausgerollt`),
+  (v) => ((controls.jib = v), push()),
 );
+const code0 = el("input", { type: "checkbox", onchange: () => ((controls.code0 = code0.checked), showSails()) });
+const keepRow = el("div", { className: "group", role: "group", ariaLabel: "Fock hinter dem Code 0" });
+choice(keepRow, [["Fock einrollen", false], ["Fock stehen lassen", true]], controls.keepJib, (v) => ((controls.keepJib = v), showSails()));
+const code0Hint = el("p", { className: "hint" });
+
+/** Welche Regler gerade etwas bewirken */
+function showSails() {
+  furl.show(controls.jib);
+  keepRow.hidden = !controls.code0;
+  const jib = !controls.code0 || controls.keepJib;
+  furl.root.hidden = !jib;
+  trims.forEach((t) => (t.root.hidden = t.k === 1 ? !jib : t.k === 2 && !controls.code0));
+  push();
+}
+function showCode0(s: Float64Array) {
+  const [awa, aws] = [Math.abs(s[index.awa]) / DEG, s[index.aws] / KNOT];
+  // Einsatzbereich: UK Sailmakers, Cruising Code Zero für nicht überlappende Fock
+  const text = code0.disabled
+    ? "Für dieses Boot sind keine Maße hinterlegt."
+    : controls.code0 && (aws > 16 || awa < 45 || awa > 110)
+      ? `Außerhalb des Einsatzbereichs: gedacht für 45 bis 110° und bis 16 kn scheinbaren Wind, jetzt ${num(awa)}° und ${num(aws)} kn.`
+      : "";
+  if (code0Hint.textContent !== text) code0Hint.textContent = text;
+}
 
 const rateRow = el("div", { className: "group" });
-choice(rateRow, [["Pause", 0], ["1×", 1], ["3×", 3], ["10×", 10]], 1, (v) => ((rate = v), send({ type: "rate", rate })));
+choice(rateRow, [["Pause", 0], ["⅓×", 1 / 3], ["1×", 1], ["3×", 3], ["10×", 10]], 1, (v) => ((rate = v), send({ type: "rate", rate })));
 const speed = el("p", { className: "hint", id: "rate" });
 const bench = el("button", {
   type: "button",
@@ -237,8 +253,10 @@ const boatRow = el("div", { className: "group" });
 choice(boatRow, BOATS, boat, (id) => (location.search = `?boot=${id}`));
 const boatHint = el("p", {
   className: "hint",
-  textContent: boat === "obrigado" ? "Kielflügel, Stabilität, Propellernabe und Bugstrahltunnel sind geschätzt. Die Trimmhilfe stammt von der YD-41." : "",
+  textContent: boat === "obrigado" ? "Kielflügel, Stabilität, Propellernabe und Bugstrahltunnel sind geschätzt. Die Trimmhilfe stammt von der YD-41, mit Code 0 von der Obrigado selbst. Die Maße des Code 0 sind geschätzt." : "",
 });
+
+const raw = el("input", { type: "checkbox", onchange: () => scene && (scene.calculation = raw.checked) });
 
 $("controls").append(
   group("Boot", boatRow, boatHint),
@@ -255,7 +273,24 @@ $("controls").append(
       textContent: "Höhe und Periode des Spektrums, einzelne Wellen werden bis doppelt so hoch. Die Bremswirkung der Wellen ist eher zu klein.",
     }),
   ),
-  group("Segel", el("label", { className: "check" }, assist, "Trimmhilfe"), ...trims.map((t) => t.root), reef.root),
+  group(
+    "Segel",
+    el("p", {}, "Groß"),
+    reefRow,
+    furl.root,
+    el("label", { className: "check" }, code0, "Code 0 setzen"),
+    code0Hint,
+    keepRow,
+  ),
+  group("Trimm", el("label", { className: "check" }, assist, "Trimmhilfe"), el("p", { className: "hint" }, "Rechnet mit vollen Segeln. Gerefft bitte von Hand nachtrimmen."), ...trims.map((t) => t.root)),
+  group(
+    "Darstellung",
+    el("label", { className: "check" }, raw, "Rechenmodell zeigen"),
+    el("p", {
+      className: "hint",
+      textContent: "Rumpfnetz und Wellen, mit denen gerechnet wird. Bootsdetails, Bugwelle, Schaum und Gischt sind nur Bild und wirken nicht auf das Boot.",
+    }),
+  ),
   group(
     "Zeit",
     rateRow,
@@ -267,19 +302,21 @@ $("controls").append(
 );
 tws.show(controls.tws);
 twd.show(controls.twd);
-reef.show(controls.red);
+showSails();
 showSea();
 showTrim();
 helm("auto");
 
 // Blickrichtung relativ zum Boot, damit „Von Luv“ auch nach der Wende stimmt
-const cameras: [string, () => number][] = [
+const cameras: [string, () => number, View?][] = [
   ["Von Lee", () => controls.twd + 180],
   ["Von Luv", () => controls.twd],
   ["Von achtern", () => state().yaw + 180],
+  ["Bug", () => state().yaw + 62 * Math.sign(wrap(controls.twd + 180 - state().yaw)), "bow"],
+  ["An Bord", () => state().yaw + 180, "aboard"],
 ];
 $("cameras").append(
-  ...cameras.map(([textContent, at]) => el("button", { type: "button", textContent, onclick: () => scene?.view(at()) })),
+  ...cameras.map(([textContent, at, mode]) => el("button", { type: "button", textContent, onclick: () => scene?.view(at(), mode) })),
 );
 
 // ---- Anzeigen ----
@@ -425,11 +462,20 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     buildForces(m.fields.slice(index.lee + 1));
     scene?.build(m.hull, m.rig);
     if (scene) notice("");
-    push();
+    // Das ausführliche Modell ist groß und kommt nach, bis dahin steht das Rechennetz da
+    if (scene && boat === "obrigado")
+      import("./obrigado/boat").then(
+        (b) => scene.dress(b.obrigado()),
+        () => notice("Das ausführliche Bootsmodell konnte nicht geladen werden. Gezeigt wird das Rechennetz.", 8000),
+      );
+    // Nur wer Maße hinterlegt hat, kann reffen und den Code 0 setzen
+    reefs(m.rig.reefs);
+    code0.disabled = !m.rig.code0.length;
+    showSails();
   } else if (m.type === "frame") {
     ({ snapshot, trim } = m);
     achieved = m.rate;
-    scene?.update(m.snapshot, m.sails, m.waves, trim.camber, snapshot[index.rudder], snapshot[index.boom]);
+    scene?.update(m.snapshot, m.sails, m.waves, trim.camber, m.set, snapshot[index.rudder], snapshot[index.boom], controls.tws, controls.twd);
   } else if (m.type === "bench") {
     bench.disabled = false;
     benchOut.textContent = `Bis ${num(m.factor, 1)}-fache Echtzeit (${num(m.fine, 1)}-fach mit halbem Zeitschritt)`;
@@ -451,6 +497,7 @@ function frame(now: number) {
     showGauges(snapshot);
     showForces(snapshot);
     if (controls.assist) showTrim();
+    showCode0(snapshot);
   }
   requestAnimationFrame(frame);
 }

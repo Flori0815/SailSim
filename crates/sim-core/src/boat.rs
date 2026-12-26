@@ -12,6 +12,7 @@ pub struct Boat {
     pub rudder: FoilData,
     pub main: MainData,
     pub jib: JibData,
+    pub code0: Option<Code0Data>,
     pub dynamics: DynamicsData,
     /// Crew auf der hohen Seite; ohne Angabe die Formel der Referenz
     pub crew: Option<CrewData>,
@@ -155,6 +156,32 @@ pub struct MainData {
     pub e: f64,
     pub roach: f64,
     pub boom_above_deck: f64,
+    /// Bindereffs: verbliebenes Vorliek als Anteil von P
+    #[serde(default)]
+    pub reefs: Vec<f64>,
+}
+
+/// Fliegend gesetzter Code 0 am Bugspriet
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Code0Data {
+    pub area: f64,
+    /// Hals vor O, Hals und Kopf über der Wasserlinie, m
+    pub tack_x: f64,
+    pub tack: f64,
+    pub head: f64,
+    /// Breite auf halber Höhe zu Unterliek
+    pub mid_girth: f64,
+}
+
+impl Code0Data {
+    /// Parabel auf dem Dreieck wie beim Groß: Breite auf halber Höhe ½ + ¾·roach
+    pub fn roach(&self) -> f64 {
+        (self.mid_girth - 0.5) / 0.75
+    }
+    pub fn foot(&self) -> f64 {
+        self.area / (0.5 * (self.head - self.tack) * (1.0 + self.roach()))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

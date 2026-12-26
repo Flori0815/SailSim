@@ -12,8 +12,8 @@ use sim_core::units::{DEG, REF_KNOT};
 /// Beide Segel reibungsfrei in gleichmäßiger Strömung aus Richtung `awa`
 fn inviscid(awa: f64) -> (Rig, SailGamma, SailLoads, [f64; N_SAIL], Vec3) {
     let s = Sails::with_polar(&boat(), SailPolar::ideal());
-    let trim = SailTrim { sheet: [(awa - 6.0) * DEG, (awa - 8.0) * DEG], twist: [0.0; 2], camber: [0.1; 2] };
-    let boom = [-trim.sheet[0], -trim.sheet[1]];
+    let trim = SailTrim { sheet: [(awa - 6.0) * DEG, (awa - 8.0) * DEG, 0.0], twist: [0.0; 3], camber: [0.1; 3] };
+    let boom = [-trim.sheet[0], -trim.sheet[1], 0.0];
     let wind = Vec3::new(-(awa * DEG).cos(), -(awa * DEG).sin(), 0.0) * 8.0;
     let rig = s.rig(2.0, &boom, &trim, |_| wind);
     let mut g = [0.0; N_SAIL];

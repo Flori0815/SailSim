@@ -236,7 +236,11 @@ fn maneuver(y: &Yacht, twa: f64, turn: f64, sheets: [(f64, [f64; 2]); 2]) -> Str
     let (mut sim, wind) = start(y, 10.0, twa, 1.0, 2.0);
     let before = sheets[1].1;
     let set = |sim: &mut Sim, a: [f64; 2]| {
-        sim.controls.trim = SailTrim { sheet: a.map(|a| a * DEG), twist: [12.0 * DEG, 15.0 * DEG], camber: [0.12; 2] };
+        sim.controls.trim = SailTrim {
+            sheet: [a[0] * DEG, a[1] * DEG, 0.0],
+            twist: [12.0 * DEG, 15.0 * DEG, 15.0 * DEG],
+            camber: [0.12; 3],
+        };
     };
     set(&mut sim, before);
     sim.dt = DT;

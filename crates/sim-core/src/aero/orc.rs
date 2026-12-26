@@ -1,6 +1,7 @@
 //! Stufe A: ORC-Segelbeiwerte mit `flat` und `RED`, Formeln wie Python-VPP
 //! AeroMod.py / SailMod.py (Groß + Vorsegel, `up = True`). Alle Zahlen und
 //! ORC-Abschnitte stammen von dort. Gilt für optimal getrimmte Segel.
+use super::strips::SailSet;
 use crate::boat::Boat;
 use crate::env::wind_gradient;
 use crate::interp::Linear;
@@ -71,17 +72,18 @@ impl Aero {
         }
     }
 
-    /// RED 2 -> 1 verkleinert das Vorsegel, 1 -> 0,5 refft das Groß.
-    pub fn plan(&self, red: f64) -> SailPlan {
+    /// Kennt keinen Code 0
+    pub fn plan(&self, set: impl Into<SailSet>) -> SailPlan {
+        let set = set.into();
         let (m, j, h) = (&self.boat.main, &self.boat.jib, &self.boat.hull);
-        let (ftj, rfm) = ((red - 1.0).max(0.0), red.min(1.0));
+        let (ftj, rfm) = (set.overlap, set.main);
         // Main.measure, Jib.measure
         let p = m.p * rfm;
         let main_area = 0.5 * m.p * m.e * (1.0 + m.roach) * rfm * rfm;
         let main_vce = p / 3.0 * (1.0 + m.roach) + m.boom_above_deck;
         let lpg = j.lpg.min(j.j) + (j.lpg - j.j).max(0.0) * ftj;
-        let jib_area = 0.5 * j.i * j.j.max(lpg);
-        let jib_vce = j.i / 3.0;
+        let jib_area = 0.5 * j.i * j.j.max(lpg) * set.jib * set.jib;
+        let jib_vce = j.i / 3.0 * set.jib;
 
         let fractionality = (j.i / (p + m.boom_above_deck)).min(1.0);
         let overlap = lpg / j.j;

@@ -8,7 +8,7 @@ import yd41Sea from "../../boats/yd41_seakeeping.csv?raw";
 import obrigadoSea from "../../boats/obrigado_seakeeping.csv?raw";
 import init, { WasmSim } from "./pkg/sim_wasm";
 import wasmUrl from "./pkg/sim_wasm_bg.wasm?url";
-import { DEEP, DEG, KNOT, wrap, type Controls, type FromWorker, type ToWorker } from "./protocol";
+import { DEEP, DEG, KNOT, START, wrap, type Controls, type FromWorker, type ToWorker, type Triple } from "./protocol";
 import { assist } from "./trim";
 
 // Der Name des Workers trägt die Wahl des Boots
@@ -34,22 +34,6 @@ let index: Record<string, number> = {};
 let rate = 1;
 let owed = 0;
 let last = 0;
-const BENCH: Controls = {
-  helm: "auto",
-  course: 310,
-  rudder: 0,
-  assist: true,
-  sheet: [5, 11],
-  twist: [12, 15],
-  camber: [12, 12],
-  red: 2,
-  tws: 10,
-  twd: 0,
-  hs: 0,
-  tp: 4,
-  sea: 0,
-  depth: DEEP,
-};
 const spent: { real: number; sim: number }[] = [];
 
 async function orcFile(path: string): Promise<string> {
@@ -74,22 +58,25 @@ function create(orc: string[]): WasmSim {
 function steer(s: WasmSim, c: Controls) {
   s.set_wind(c.tws * KNOT, c.twd * DEG);
   s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity);
-  s.set_controls(1, c.red, c.course * DEG);
+  s.set_controls(1, 2, c.course * DEG);
+  const code0 = c.code0 && s.code0().length > 0;
+  s.set_sails(c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
   if (c.helm === "auto") s.helm_course();
   else s.helm_rudder(c.rudder * DEG);
   if (c.assist) {
     const snap = s.snapshot();
     const track = Math.atan2(2 * (snap[4] * snap[7] + snap[5] * snap[6]), 1 - 2 * (snap[6] ** 2 + snap[7] ** 2)) / DEG;
     const drift = (snap[index.lee] * snap[index.leeway]) / DEG;
-    Object.assign(c, assist(c.tws, wrap(c.twd - track - drift), snap[index.boom] / DEG));
+    Object.assign(c, assist(c.tws, wrap(c.twd - track - drift), snap[index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
   }
-  const rad = (v: [number, number]) => new Float64Array(v.map((x) => x * DEG));
+  const rad = (v: Triple) => new Float64Array(v.map((x) => x * DEG));
   s.set_trim(rad(c.sheet), rad(c.twist), new Float64Array(c.camber.map((x) => x / 100)));
 }
 
 function reset() {
   if (!controls) return;
   steer(sim, controls);
+  sim.skip_reefing();
   sim.reset(controls.course * DEG, START_SPEED);
   owed = 0;
 }
@@ -123,7 +110,7 @@ function tick() {
   const sails = sim.sails();
   const waves = sim.waves();
   const { sheet, twist, camber } = controls;
-  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, rate: sum.sim / sum.real }, [
+  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, set: [...sim.sail_set()], rate: sum.sim / sum.real }, [
     snapshot.buffer,
     sails.buffer,
     waves.buffer,
@@ -135,9 +122,10 @@ function bench(orc: string[]) {
   const run = (dt: number) => {
     const s = create(orc);
     s.set_dt(dt);
-    const c = structuredClone(controls ?? BENCH);
+    const c = structuredClone(controls ?? START);
     steer(s, c);
     s.skip_blend();
+    s.skip_reefing();
     s.reset(c.course * DEG, START_SPEED);
     s.step(200);
     const t = performance.now();
@@ -171,7 +159,8 @@ async function main() {
     else bench(orc);
   };
   const hull = { vertices: sim.hull_vertices(), triangles: sim.hull_triangles(), parts: sim.hull_parts() };
-  post({ type: "ready", fields, hull, rig: sim.rig() });
+  const rig = { lines: sim.rig(), reefs: [...sim.reefs()], code0: [...sim.code0()] };
+  post({ type: "ready", fields, hull, rig });
   last = performance.now();
   setInterval(tick, TICK_MS);
 }

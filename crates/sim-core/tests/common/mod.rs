@@ -43,6 +43,11 @@ pub fn yacht_strips(fit_gz: bool) -> Yacht {
     Yacht::with_strips(boat(), tables(), [&foils[0], &foils[1]], fit_gz).unwrap()
 }
 
+pub fn strips_of(b: &Boat) -> Yacht {
+    let foils = [read("foils/naca0020.csv"), read("foils/naca0010.csv")];
+    Yacht::with_strips(b.clone(), tables(), [&foils[0], &foils[1]], false).unwrap()
+}
+
 /// Stufe M4: Segelstreifen auf Rumpfstufe `y`
 pub fn with_sails(y: Yacht) -> Yacht {
     y.with_sails(&read("foils/sail.csv")).unwrap()

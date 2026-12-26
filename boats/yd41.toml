@@ -43,6 +43,7 @@ p = 16.60
 e = 5.60
 roach = 0.1
 boom_above_deck = 1.0
+reefs = [0.88, 0.76]   # ANGENOMMEN: zwei Bindereffs, je 12 % des Vorlieks (Quantum Sails)
 
 [jib]
 i = 16.20

@@ -8,6 +8,7 @@ das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind
 aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft.
 **M6** (Obrigado, Dehler 37 mit Flügelkiel): 13 von 14 Punkten der Testpolare erfüllt, Propeller, Welle und Bugstrahltunnel eingerechnet, Polare mit Fehlerband für Routing in `polars/`.
 **M7** (Seegang): Bewegungen treffen Capytaine auf 2 %. Der Zusatzwiderstand ist höchstens etwa halb so groß wie nach Gerritsma und Beukelman.
+Dazu Bindereffs im Groß, Rollfock und für die Obrigado ein Code 0 (nicht validiert, siehe `docs/validierung.md`).
 
 ```bash
 scripts/fetch_orc.sh                 # ORC-Tabellen laden (nicht im Repo, siehe THIRD_PARTY.md)

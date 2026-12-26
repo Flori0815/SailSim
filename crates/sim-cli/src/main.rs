@@ -1,4 +1,5 @@
 //! Kommandozeile: Zeitreihen und Validierungsbericht. Aus dem Repo-Wurzelverzeichnis starten.
+mod code0;
 mod m4;
 mod m6;
 mod m7;
@@ -23,6 +24,7 @@ sailsim report [datei.md]                      Vergleich aller 24 Punkte mit Pyt
 sailsim report-m2 [datei.md]                   Rumpfnetz: Schwimmlage, GZ, Empfindlichkeit, Polare
 sailsim report-m3 [datei.md]                   Streifen, 6 DOF: Polare, Rollen, Drehkreis, Wende
 sailsim trim-m4                                Trimm der Segelstreifen optimieren, schreibt validation/m4_trim.csv
+sailsim trim-code0                             Trimm mit Code 0 (Obrigado), schreibt validation/code0_trim.csv
 sailsim report-m4 [datei.md]                   Segelstreifen: Polare, Kräfte gegen ORC, Wende, Halse
 sailsim report-m7 [datei.md]                   Seegang: Bewegungen, Zusatzwiderstand, Fahrt
 sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
@@ -556,6 +558,7 @@ fn main() -> Res<()> {
         Some("report-m7") => m7::report(args.get(1))?,
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
+        Some("trim-code0") => code0::trims()?,
         Some("report-m4") => m4::report(args.get(1))?,
         Some(cmd @ ("series" | "series-netz" | "series-6dof" | "series-segel")) => {
             let a = nums(5)?;

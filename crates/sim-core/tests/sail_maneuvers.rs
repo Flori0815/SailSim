@@ -13,7 +13,7 @@ struct Run {
     slowest: f64,
     /// größte Änderung einer Beschleunigung je Schritt
     jump: f64,
-    boom: [f64; 2],
+    boom: [f64; 3],
 }
 
 /// 60 s Anlauf bei TWS 10 kn, dann Kurswechsel mit Schoten `during`, nach 15 s wieder `sheet`
@@ -22,7 +22,8 @@ fn maneuver(twa: f64, turn: f64, sheet: [f64; 2], during: [f64; 2], dt: f64) -> 
     let mut st = SimState::at_rest();
     st.nu[0] = 3.0;
     let mut s = Sim::new(with_sails(yacht_strips(true)), st, dt);
-    let trim = |a: [f64; 2]| SailTrim { sheet: a.map(|a| a * DEG), twist: [0.2, 0.25], camber: [0.12; 2] };
+    let trim =
+        |a: [f64; 2]| SailTrim { sheet: [a[0] * DEG, a[1] * DEG, 0.0], twist: [0.2, 0.25, 0.25], camber: [0.12; 3] };
     s.controls.trim = trim(sheet);
     s.rest_booms(&wind);
     let n = |t: f64| (t / dt).round() as usize;

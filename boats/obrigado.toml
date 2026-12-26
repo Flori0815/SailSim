@@ -58,12 +58,20 @@ p = 13.6               # RISS (Plan 7.3)
 e = 5.15               # RISS (Plan 7.3)
 roach = 0.128          # so, dass die Fläche 39,5 m² beträgt (Segel von 2025)
 boom_above_deck = 1.22 # RISS: Baum 2,62 m über Wasser, minus hbi
+reefs = [0.88, 0.76]   # zwei Bindereffs (Stammdaten). Lage UNGEMESSEN: 12 % des Vorlieks je Reff, Quantum Sails
 
 [jib]
 i = 12.7               # RISS (Plan 7.3)
 j = 4.0                # RISS (Plan 7.3)
 lpg = 4.110            # so, dass die Fläche 26,1 m² beträgt (Segel von 2018)
 hbi = 1.36             # RISS (Plan 7.3), minus 3,7 cm Zuladung
+
+[code0]                # Code Zero am Furler (Stammdaten)
+area = 72.0            # Stammdaten
+tack_x = 5.97          # OFFEN: Bugspriet 0,8 m vor dem Steven, aus Fotos geschätzt
+tack = 1.75            # OFFEN: Oberkante Furler, geschätzt
+head = 16.2            # OFFEN: knapp unter dem Masttopp (16,65 m, HB)
+mid_girth = 0.625      # UK Sailmakers, Cruising Code Zero für nicht überlappende Fock: 60 bis 65 %
 
 [crew]
 mass = 160.0           # Annahme: 2 Personen (Plan 11)

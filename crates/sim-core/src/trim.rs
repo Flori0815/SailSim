@@ -105,7 +105,7 @@ pub const TRIM_BOUNDS: [(f64, f64); 7] = [
 ];
 
 pub fn apply(sim: &mut Sim, x: &[f64; 7]) {
-    sim.controls.trim = SailTrim { sheet: [x[0], x[1]], twist: [x[2], x[3]], camber: [x[4], x[5]] };
+    sim.controls.trim = SailTrim { sheet: [x[0], x[1], x[1]], twist: [x[2], x[3], x[3]], camber: [x[4], x[5], x[5]] };
     sim.controls.red = x[6];
 }
 

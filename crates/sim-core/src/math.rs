@@ -140,10 +140,15 @@ pub fn mul6(m: &Mat6, v: &Vec6) -> Vec6 {
 
 /// Gauß-Elimination mit Spaltenpivot. `a` muss regulär sein.
 pub fn solve<const N: usize>(a: &[[f64; N]; N], b: &[f64; N]) -> [f64; N] {
+    solve_lead(a, b, N)
+}
+
+/// Wie `solve`, nur für die ersten `n` Unbekannten
+pub fn solve_lead<const N: usize>(a: &[[f64; N]; N], b: &[f64; N], n: usize) -> [f64; N] {
     let (mut a, mut b) = (*a, *b);
-    for c in 0..N {
+    for c in 0..n {
         let mut p = c;
-        for r in c + 1..N {
+        for r in c + 1..n {
             if a[r][c].abs() > a[p][c].abs() {
                 p = r;
             }
@@ -151,19 +156,19 @@ pub fn solve<const N: usize>(a: &[[f64; N]; N], b: &[f64; N]) -> [f64; N] {
         a.swap(c, p);
         b.swap(c, p);
         debug_assert!(a[c][c] != 0.0, "singuläre Matrix");
-        for r in c + 1..N {
+        for r in c + 1..n {
             let f = a[r][c] / a[c][c];
             if f != 0.0 {
                 let pivot = a[c];
-                for (x, y) in a[r].iter_mut().zip(&pivot).skip(c) {
+                for (x, y) in a[r].iter_mut().zip(&pivot).take(n).skip(c) {
                     *x -= f * y;
                 }
                 b[r] -= f * b[c];
             }
         }
     }
-    for r in (0..N).rev() {
-        let s: f64 = (r + 1..N).map(|k| a[r][k] * b[k]).sum();
+    for r in (0..n).rev() {
+        let s: f64 = (r + 1..n).map(|k| a[r][k] * b[k]).sum();
         b[r] = (b[r] - s) / a[r][r];
     }
     b

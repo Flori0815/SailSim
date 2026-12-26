@@ -72,6 +72,7 @@ und Groß beeinflussen sich über vollständige Hufeisenwirbel: Anstellwinkel au
 bei ¾ Sehne, Kraft mit der Strömung bei ¼ Sehne.
 
 - **Trimm:** Schot (größter Baumwinkel), Twist, Wölbung je Segel; RED refft wie die Referenz.
+- **Reff und Rolle:** siehe unten, „Reffen, Rollen und Code 0“.
 - **Baum:** eigener Zustand. Der Wind drückt ihn nach Lee, bis die Schot steht. Damit gibt es
   bei Wende und Halse keine Umschaltung.
 - **Wölbung** schlägt mit dem Vorzeichen des Anstellwinkels um, dazwischen killt das Segel.
@@ -126,3 +127,19 @@ folgt der Lage in jeder RK4-Stufe.
 
 `boat.rs`: D = ½ ρ V² (0,81 · PIPA + 0,07 · π/4 · d²). PIPA nach ORC VPP Documentation 2025, Gl. 6.17 bis 6.23, aus Maßen von
 Welle, Bock und Nabe. Festpropeller rechnen mit dem Durchmesser. Ohne Angabe in der Bootsdatei null.
+
+## Reffen, Rollen und Code 0
+
+Groß, Fock und Code 0 haben je einen eigenen Anteil (`SailSet`), unabhängig von RED:
+
+- **Groß, Bindereff:** Das Vorliek wird kürzer, das Unterliek bleibt am Baum. Das restliche
+  Segel ist dem vollen ähnlich, die Fläche geht mit dem Quadrat. Beide Boote haben zwei Reffs
+  zu je 12 % des Vorlieks.
+- **Fock, Rollreff:** Rollen nimmt einen Streifen parallel zum Vorliek weg. Vom Dreieck bleibt
+  ein ähnliches Dreieck mit dem Hals an der alten Stelle.
+- **Code 0 (nur Obrigado):** dritte Traglinie am Bugspriet mit derselben Polare. 72 m², Breite
+  auf halber Höhe 62,5 % des Unterlieks (UK Sailmakers, Cruising Code Zero: 60 bis 65 %).
+
+Zwischen Code 0 und den anderen Segeln ist die Zirkulation über die Sehne verteilt (dünne
+Platte nach Glauert, zwei Punkte). Er steht so dicht vor der Fock, dass ein einzelner Wirbel
+je Sehne viel zu stark wirkt. Groß und Fock untereinander rechnen unverändert wie in M4.
