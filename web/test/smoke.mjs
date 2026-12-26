@@ -271,6 +271,8 @@ async function route() {
   assert.equal(await value("Stärke"), "20");
   await t.click("Nächster ›");
   await t.until("Nur Fock", async () => (await t.page.locator("#rows tr", { hasText: "Groß" }).first().evaluate((e) => e.hidden || Math.abs(parseFloat(e.lastChild.textContent.replace("−", "-"))) < 5)) && (await t.gauge("speed")) > 3);
+  assert.equal(await value("Großschot"), "0", "Ohne Groß liegt der Baum in der Mitte");
+  await t.shot("nur-fock");
   await t.click("Nächster ›");
   assert.match(await card.innerText(), /Abschnitt 3 von 3[^]*Motor, den kennt SailSim nicht[^]*45°/);
   assert.match(t.page.url(), /i=2&route=/);

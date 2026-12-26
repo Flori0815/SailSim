@@ -38,8 +38,10 @@ let last = 0;
 const spent: { real: number; sim: number }[] = [];
 
 async function orcFile(path: string): Promise<string> {
-  if (import.meta.env.DEV || self.location.hostname === "localhost") {
-    const local = await fetch(`/orc/${path.split("/").pop()}`).catch(() => undefined);
+  // Der Bordserver des Plotters (Repo Sailrouting) liefert die Seite unter /sailsim/ und hat die Tabellen schon geholt
+  const board = self.location.pathname.startsWith("/sailsim/");
+  if (board || import.meta.env.DEV || self.location.hostname === "localhost") {
+    const local = await fetch(`${board ? "/sailsim" : ""}/orc/${path.split("/").pop()}`).catch(() => undefined);
     if (local?.ok) return local.text();
   }
   const r = await fetch(ORC_SOURCE + path);
@@ -70,13 +72,16 @@ function steer(s: WasmSim, c: Controls) {
   s.set_sails(c.reef < 0 ? 0 : c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
   if (c.helm === "auto") s.helm_course();
   else s.helm_rudder(c.rudder * DEG);
+  // Ist das Groß geborgen, liegt der Baum dichtgeholt in der Mitte; gehalst wird nach der Fock
+  const stowed = c.reef < 0;
   if (c.assist) {
     const snap = s.snapshot();
     const wind = flow(s);
     const track = Math.atan2(2 * (snap[4] * snap[7] + snap[5] * snap[6]), 1 - 2 * (snap[6] ** 2 + snap[7] ** 2)) / DEG;
     const drift = (snap[index.lee] * snap[index.leeway]) / DEG;
-    Object.assign(c, assist(wind.tws, wrap(wind.twd - track - drift), snap[index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
+    Object.assign(c, assist(wind.tws, wrap(wind.twd - track - drift), snap[stowed ? index.jib : index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
   }
+  if (stowed) c.sheet[0] = 0;
   const rad = (v: Triple) => new Float64Array(v.map((x) => x * DEG));
   s.set_trim(rad(c.sheet), rad(c.twist), new Float64Array(c.camber.map((x) => x / 100)));
 }
