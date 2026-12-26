@@ -67,7 +67,7 @@ const FURLED: f64 = 0.1;
 /// Dreieck bleibt ein ähnliches Dreieck mit dem Unterliek an der alten Stelle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SailSet {
-    /// Groß gerefft: verbliebenes Vorliek
+    /// Groß gerefft: verbliebenes Vorliek, 0 = geborgen
     pub main: f64,
     /// Überlappung der Fock, nur für `RED` der Referenz
     pub overlap: f64,
@@ -180,14 +180,14 @@ impl Sails {
     }
 
     fn standing(&self, set: &SailSet) -> [bool; SAILS] {
-        [true, set.jib > FURLED, set.code0 > FURLED && self.boat.code0.is_some()]
+        [set.main > FURLED, set.jib > FURLED, set.code0 > FURLED && self.boat.code0.is_some()]
     }
 
     /// Segelschnitt, Groß und Fock wie die Flächenformeln der Referenz (`Aero::plan`).
     /// Weggenommene Segel haben die Sehne null.
     fn strips(&self, set: &SailSet) -> [Strip; N_SAIL] {
         let (m, j) = (&self.boat.main, &self.boat.jib);
-        let rfm = set.main;
+        let rfm = set.main.max(FURLED);
         let lpg = j.lpg.min(j.j) + (j.lpg - j.j).max(0.0) * set.overlap;
         let on = self.standing(set);
         let zero = self.boat.code0.unwrap_or(Code0Data {

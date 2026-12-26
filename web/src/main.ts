@@ -1,5 +1,6 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
 import { BOATS, DEEP, DEG, KNOT, START, steepest, wrap, type Controls, type Flow, type FromWorker, type ToWorker, type Trim } from "./protocol";
+import { closeMotor, fromHash, RANGE, sailName, settings, toHash, type Route } from "./route";
 import { Scene, type View } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
@@ -14,6 +15,19 @@ const controls: Controls = structuredClone(START);
 
 const asked = new URLSearchParams(location.search).get("boot");
 const boat = BOATS.find(([, id]) => id === asked)?.[1] ?? BOATS[0][1];
+let route: Route | null = null;
+let broken = "";
+try {
+  route = fromHash(location.hash);
+} catch (e) {
+  broken = `${(e as Error).message}.`;
+}
+/** Im Abschnitt die Böe statt des mittleren Winds */
+let gust = false;
+if (route) Object.assign(controls, settings(route.legs[route.at], gust));
+// Ein anderer Link im selben Fenster ändert nur den Teil hinter der Raute
+addEventListener("hashchange", () => location.reload());
+
 const worker = new PhysicsWorker({ name: boat });
 const send = (m: ToWorker) => worker.postMessage(m);
 const push = () => send({ type: "controls", controls });
@@ -86,12 +100,12 @@ const group = (title: string, ...kids: (Node | string)[]) => el("fieldset", {}, 
 
 const deg = (v: number) => `${num(v)}°`;
 
-const tws = slider("Stärke", [2, 25, 0.5], (v) => `${num(v, 1)} kn`, (v) => ((controls.tws = v), push()));
+const tws = slider("Stärke", [...RANGE.tws, 0.5], (v) => `${num(v, 1)} kn`, (v) => ((controls.tws = v), push()));
 const twd = slider("Richtung, aus", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.twd = v), push()));
 
 const height = slider(
   "Höhe",
-  [0, 3, 0.1],
+  [...RANGE.hs, 0.1],
   (v) => (v ? `${num(v, 1)} m` : "glatt"),
   (v) => {
     controls.hs = v;
@@ -100,7 +114,7 @@ const height = slider(
     showSea();
   },
 );
-const period = slider("Periode", [2, 9, 0.5], (v) => `${num(v, 1)} s`, (v) => {
+const period = slider("Periode", [...RANGE.tp, 0.5], (v) => `${num(v, 1)} s`, (v) => {
   controls.tp = v;
   controls.hs = Math.min(controls.hs, Math.floor(10 * (v / steepest(1)) ** 2) / 10);
   showSea();
@@ -115,7 +129,7 @@ function showSea() {
   push();
 }
 
-const drift = slider("Strom", [0, 4, 0.1], (v) => (v ? `${num(v, 1)} kn` : "keiner"), (v) => ((controls.drift = v), showCurrent()));
+const drift = slider("Strom", [...RANGE.drift, 0.1], (v) => (v ? `${num(v, 1)} kn` : "keiner"), (v) => ((controls.drift = v), showCurrent()));
 const setTo = slider("Setzt nach", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.set = v), showCurrent()));
 const currentHint = el("p", { className: "hint" });
 function showCurrent() {
@@ -214,8 +228,9 @@ const assist = el("input", {
 const showTrim = () => trims.forEach((s) => s.show(trim[s.key][s.k]));
 
 const reefRow = el("div", { className: "group", role: "group", ariaLabel: "Groß" });
+let setReef = (_: number | undefined) => {};
 const reefs = (depths: number[]) =>
-  choice(reefRow, [["Voll", 0], ...depths.map((_, i): [string, number] => [`${i + 1}. Reff`, i + 1])], controls.reef, (v) => ((controls.reef = v), push()));
+  (setReef = choice(reefRow, [["Voll", 0], ...depths.map((_, i): [string, number] => [`${i + 1}. Reff`, i + 1])], controls.reef, (v) => ((controls.reef = v), push())));
 const furl = slider(
   "Fock",
   [0, 1, 0.05],
@@ -224,7 +239,7 @@ const furl = slider(
 );
 const code0 = el("input", { type: "checkbox", onchange: () => ((controls.code0 = code0.checked), showSails()) });
 const keepRow = el("div", { className: "group", role: "group", ariaLabel: "Fock hinter dem Code 0" });
-choice(keepRow, [["Fock einrollen", false], ["Fock stehen lassen", true]], controls.keepJib, (v) => ((controls.keepJib = v), showSails()));
+const setKeep = choice(keepRow, [["Fock einrollen", false], ["Fock stehen lassen", true]], controls.keepJib, (v) => ((controls.keepJib = v), showSails()));
 const code0Hint = el("p", { className: "hint" });
 
 /** Welche Regler gerade etwas bewirken */
@@ -270,7 +285,7 @@ const boatHint = el("p", {
 
 const raw = el("input", { type: "checkbox", onchange: () => scene && (scene.calculation = raw.checked) });
 
-$("controls").append(
+const all = [
   group("Boot", boatRow, boatHint),
   group("Steuern", helmRow, course.root, courseSteps, rudder.root, midships, el("div", { className: "row" }, turn)),
   Object.assign(group("Wahrer Wind", tws.root, twd.root), { className: "wind" }),
@@ -312,7 +327,87 @@ $("controls").append(
     benchOut,
   ),
   el("a", { href: "./lizenzen.txt", textContent: "Lizenzen" }),
-);
+];
+
+// ---- Abschnitt einer geplanten Route ----
+
+const leg = route && legCard(route);
+function legCard(r: Route) {
+  const day = (t: number) => new Date(t * 1000).toLocaleString("de-DE", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  const [title, when, sea, hint] = [el("legend"), el("p"), el("p"), el("p", { className: "hint" })];
+  const gusts = el("div", { className: "group", role: "group", ariaLabel: "Wind" });
+  const [back, next] = [-1, 1].map((d) => el("button", { type: "button", textContent: d < 0 ? "‹ Vorheriger" : "Nächster ›", onclick: () => go(r.at + d) }));
+  const cells = [0, 1, 2, 3].map(() => el("td"));
+  const line = (name: string, i: number) => el("tr", {}, el("th", { scope: "row" }, name), cells[i], cells[i + 1]);
+  const root = el(
+    "fieldset",
+    { id: "leg" },
+    title,
+    el("p", {}, el("strong", {}, r.title)),
+    when,
+    sea,
+    el("div", { className: "row" }, back, next),
+    el("div", { className: "row" }, gusts),
+    el("table", {}, el("thead", {}, el("tr", {}, el("th"), el("th", {}, "Plan"), el("th", {}, "SailSim"))), el("tbody", {}, line("Fahrt", 0), line("Krängung", 2))),
+    hint,
+  );
+  let mean: number[] | null = null;
+  let wait = 0;
+
+  function show() {
+    const l = r.legs[r.at];
+    Object.assign(controls, settings(l, gust));
+    title.textContent = `Abschnitt ${r.at + 1} von ${r.legs.length}`;
+    when.textContent = `${day(l.start)} bis ${new Date(l.end * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} · ${sailName(l)}`;
+    sea.textContent = [`Wind aus ${compass(l.twd)}°`, l.hs >= 0.05 ? `Wellen ${num(l.hs, 1)} m aus ${compass(l.sea)}°` : "glattes Wasser", l.drift >= 0.05 ? `Strom ${num(l.drift, 1)} kn nach ${compass(l.set)}°` : "kein Strom"].join(" · ");
+    [back.disabled, next.disabled] = [!r.at, r.at === r.legs.length - 1];
+    gusts.replaceChildren();
+    choice(gusts, [[`Wind ${num(l.tws)} kn`, false], [`Böe ${num(l.gust)} kn`, true]], gust, (v) => ((gust = v), show()));
+    cells[0].textContent = `${num(l.stw, 1)} kn`;
+    cells[2].textContent = l.sail === "motor" ? "–" : `${num(l.heel)}°`;
+    hint.textContent = [
+      "Wind, Wellen und Strom aus der Mitte des Abschnitts. Der Plan kommt aus der Polare bei mittlerem Wind.",
+      l.sail === "motor" ? `Geplant ist Motor, den kennt SailSim nicht. Zu sehen ist das Boot unter vollen Segeln${closeMotor(l) ? ", abgefallen auf 45° zum Wind" : ""}.` : "",
+      l.hs >= 0.3 && l.sail !== "motor" ? "In Wellen bremst SailSim weniger als die Polare, ist also eher zu schnell." : "",
+    ].filter(Boolean).join(" ");
+    tws.show(controls.tws);
+    twd.show(controls.twd);
+    setReef(controls.reef);
+    code0.checked = controls.code0;
+    assist.checked = true;
+    setKeep(false);
+    showSails();
+    showSea();
+    showCurrent();
+    helm("auto");
+    mean = null;
+    wait = 0;
+  }
+  function go(at: number) {
+    r.at = at;
+    gust = false;
+    history.replaceState(null, "", location.pathname + location.search + toHash(r));
+    show();
+    send({ type: "reset" });
+  }
+  /** Mittel über etwa 15 s, im Seegang schwankt beides; davor schwingt sich das Boot ein */
+  function measure(s: Float64Array, seconds: number) {
+    wait += seconds;
+    const now = [s[index.speed] / KNOT, s[index.heel] / DEG];
+    const a = 1 - Math.exp(-seconds / 15);
+    mean = mean && wait > 10 ? mean.map((m, i) => m + a * (now[i] - m)) : now;
+    [cells[1].textContent, cells[3].textContent] = wait > 10 ? [`${num(mean[0], 1)} kn`, `${num(mean[1])}°`] : ["…", "…"];
+  }
+  return { root, show, measure };
+}
+
+if (leg) {
+  // Erste Ebene: nur der Abschnitt. Der Rest auf Wunsch
+  const more = el("details", {}, el("summary", {}, "Alle Regler und Kräfte"), ...all);
+  $("forces").hidden = true;
+  more.ontoggle = () => ($("forces").hidden = !more.open);
+  $("controls").append(leg.root, more);
+} else $("controls").append(...all);
 tws.show(controls.tws);
 twd.show(controls.twd);
 showSails();
@@ -320,6 +415,7 @@ showSea();
 showCurrent();
 showTrim();
 helm("auto");
+leg?.show();
 
 // Blickrichtung relativ zum Boot, damit „Von Luv“ auch nach der Wende stimmt
 const cameras: [string, () => number, View?][] = [
@@ -487,7 +583,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     index = Object.fromEntries(m.fields.map((f, i) => [f, i]));
     buildForces(m.fields.slice(index.lee + 1));
     scene?.build(m.hull, m.rig);
-    if (scene) notice("");
+    if (scene || broken) notice(broken, 8000);
     // Das ausführliche Modell ist groß und kommt nach, bis dahin steht das Rechennetz da
     if (scene && boat === "obrigado")
       import("./obrigado/boat").then(
@@ -524,6 +620,7 @@ function frame(now: number) {
     showForces(snapshot);
     if (controls.assist) showTrim();
     showCode0(snapshot);
+    leg?.measure(snapshot, 0.2 * achieved);
   }
   requestAnimationFrame(frame);
 }

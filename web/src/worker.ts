@@ -67,7 +67,7 @@ function steer(s: WasmSim, c: Controls) {
   blocked = !s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity) && c.hs > 0;
   s.set_controls(1, 2, c.course * DEG);
   const code0 = c.code0 && s.code0().length > 0;
-  s.set_sails(c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
+  s.set_sails(c.reef < 0 ? 0 : c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
   if (c.helm === "auto") s.helm_course();
   else s.helm_rudder(c.rudder * DEG);
   if (c.assist) {
@@ -84,6 +84,7 @@ function steer(s: WasmSim, c: Controls) {
 function reset() {
   if (!controls) return;
   steer(sim, controls);
+  sim.skip_blend();
   sim.skip_reefing();
   sim.reset(controls.course * DEG, START_SPEED);
   owed = 0;

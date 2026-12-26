@@ -50,6 +50,10 @@ npm run build && npm test            # Prüfung im Browser, braucht Playwright u
 Die ORC-Tabellen sind nicht im Build. Die Seite lädt sie beim Start von der Quelle
 auf GitHub, lokal aus `data/orc/`.
 
+Der Törnplaner verlinkt jeden Abschnitt einer Route hierher (`?boot=obrigado#titel=…&i=0&route=…`, Aufbau in
+`web/src/route.ts`): Wind, Wellen, Strom und Segel aus dem Plan, daneben Fahrt und Krängung aus Plan und Simulation.
+Alles hinter der Raute bleibt im Browser.
+
 Referenzwerte neu erzeugen:
 
 ```bash

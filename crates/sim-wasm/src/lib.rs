@@ -140,6 +140,7 @@ impl WasmSim {
     /// Der gewünschte Seegang gilt sofort
     pub fn skip_blend(&mut self) {
         self.sea_state[0] = SeaState { hs: 0.0, ..self.sea_state[1] };
+        self.sea = Waves::new(self.sea_state[1].depth);
         self.blend_sea(f64::INFINITY);
     }
 
@@ -308,5 +309,57 @@ impl WasmSim {
 
     pub fn fields() -> Vec<String> {
         SNAPSHOT_FIELDS.iter().chain(&Component::ALL.map(Component::label)).map(|s| s.to_string()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sim() -> WasmSim {
+        let read = |p: &str| {
+            std::fs::read_to_string(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR")))
+                .unwrap_or_else(|e| panic!("{p}: {e}"))
+        };
+        let orc = ["main.dat", "jib.dat", "fcdmult.dat", "kheff.dat", "rrk.dat", "ORCi_Drag_Surfaces.csv"]
+            .map(|f| read(&format!("data/orc/{f}")));
+        let [a, b, c, d, e, f] = &orc;
+        let foils = ["naca0020", "naca0010", "sail"].map(|f| read(&format!("foils/{f}.csv")));
+        let mut s =
+            WasmSim::new(&read("boats/obrigado.toml"), a, b, c, d, e, f, &foils[0], &foils[1], &foils[2], 4).unwrap();
+        s.load_seakeeping(&read("boats/obrigado_seakeeping.csv")).unwrap();
+        s.set_dt(0.01);
+        s.set_wind(7.0, -1.2);
+        s
+    }
+
+    /// Von einem Abschnitt der Route zum nächsten: alles gilt sofort
+    #[test]
+    fn jump_to_other_conditions() {
+        let mut s = sim();
+        s.set_sea(0.6, 3.5, 1.0, f64::INFINITY);
+        s.skip_blend();
+        s.reset(0.0, 2.5);
+        assert_eq!(s.waves().len(), 5 * N_WAVES);
+        s.step(100);
+        s.set_sea(0.0, 3.0, 1.0, f64::INFINITY);
+        s.skip_blend();
+        s.reset(0.0, 2.5);
+        assert!(s.waves().is_empty(), "noch {} Wellen", s.waves().len() / 5);
+        s.step(100);
+    }
+
+    /// Nur Fock, das Groß ist geborgen
+    #[test]
+    fn jib_alone() {
+        let mut s = sim();
+        s.set_sails(0.0, 1.0, 0.0);
+        s.skip_reefing();
+        s.reset(0.0, 2.5);
+        s.step(3000);
+        let v = s.snapshot();
+        assert!(v.iter().all(|x| x.is_finite()));
+        let speed = WasmSim::fields().iter().position(|f| f == "speed").unwrap();
+        assert!((1.5..4.0).contains(&v[speed]), "{} m/s", v[speed]);
     }
 }

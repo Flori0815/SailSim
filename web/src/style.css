@@ -69,6 +69,14 @@ legend + * { clear: both; }
 .check { display: flex; align-items: center; gap: 8px; min-height: 34px; }
 .check input { width: 18px; height: 18px; accent-color: var(--ink); }
 .hint { font-size: 0.85rem; color: var(--soft); margin-top: 6px; }
+#leg table { margin-top: 12px; font-size: 1rem; }
+#leg th { width: auto; font-weight: 400; color: var(--soft); text-align: left; }
+#leg td, #leg thead th:not(:first-child) { width: 6em; text-align: right; font-variant-numeric: tabular-nums; }
+#leg td { font-weight: 600; }
+#leg .row button { min-height: 44px; }
+#leg > .row > button { flex: 1; }
+#controls > details { padding: 14px 0; }
+summary { cursor: pointer; font-weight: 600; min-height: 34px; }
 [hidden] { display: none !important; }
 
 #forces { grid-area: forces; padding: 10px 18px 12px; background: var(--paper); border-top: 1px solid var(--line); max-height: 44dvh; overflow-y: auto; }

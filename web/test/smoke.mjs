@@ -245,6 +245,44 @@ async function obrigado() {
   await t.close();
 }
 
+/** Link aus dem Törnplaner: Bedingungen, Vergleich mit dem Plan, weiter zum nächsten Abschnitt, Böe */
+async function route() {
+  const legs = [
+    // Westwind 14 kn, Strom 1 kn nach Nord, Wind von Backbord
+    "1782900000,1782903600,reff1,14,270,20,-60,0.6,3.5,280,1,0,6.6,6.9,18",
+    "1782903600,1782903600,fock,14,270,20,-90,0,3,280,0,0,5,5,8",
+    "1782903600,1782907200,motor,8,90,10,10,0,3,90,0,0,5.5,5.5,0",
+  ].join("_");
+  const link = (l) => `?boot=obrigado#titel=${encodeURIComponent("Kiel → <b>Marstal")}&i=0&route=${l}`;
+  const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", link(legs));
+  const card = t.page.locator("#leg");
+  assert.match(await card.innerText(), /Abschnitt 1 von 3[^]*Kiel → <b>Marstal[^]*1\. Reff, Fock voll[^]*Wellen 0,6 m aus 280°[^]*Strom 1,0 kn nach 000°/);
+  assert.ok(await t.page.locator("#forces").isHidden());
+  const value = (name) => t.page.getByRole("slider", { name, exact: true, includeHidden: true }).inputValue();
+  assert.deepEqual([await value("Stärke"), await value("Höhe"), await value("Strom")], ["14", "0.6", "1"]);
+  await t.shot("abschnitt");
+  await t.page.getByText("Alle Regler und Kräfte").click();
+  await t.click("10×");
+  await t.until("Windwinkel wie geplant", async () => Math.abs((await t.gauge("twa")) + 60) < 3);
+  await t.page.waitForFunction(() => /kn/.test(document.querySelector("#leg tbody td:last-child").textContent));
+  await t.page.waitForTimeout(3000);
+  console.log(`Abschnitt: ${(await card.locator("tbody").innerText()).replace(/\s+/g, " ")}`);
+  await t.click("Böe 20 kn");
+  assert.equal(await value("Stärke"), "20");
+  await t.click("Nächster ›");
+  await t.until("Nur Fock", async () => (await t.page.locator("#rows tr", { hasText: "Groß" }).first().evaluate((e) => e.hidden || Math.abs(parseFloat(e.lastChild.textContent.replace("−", "-"))) < 5)) && (await t.gauge("speed")) > 3);
+  await t.click("Nächster ›");
+  assert.match(await card.innerText(), /Abschnitt 3 von 3[^]*Motor, den kennt SailSim nicht[^]*45°/);
+  assert.match(t.page.url(), /i=2&route=/);
+  await t.until("abgefallen", async () => Math.abs((await t.gauge("twa")) - 45) < 3);
+  assert.deepEqual(t.errors, []);
+  await t.close();
+  const bad = await open({}, "localhost", link("1,2,anderes"));
+  await bad.page.getByText("Der Link zur Route ist unvollständig").waitFor();
+  assert.equal(await bad.page.locator("#leg").count(), 0);
+  await bad.close();
+}
+
 async function offline() {
   const context = await browser.newContext();
   await context.route("https://raw.githubusercontent.com/**", (r) => r.abort());
@@ -257,7 +295,7 @@ async function offline() {
 try {
   // Mit Namen als Argument nur diese Teile, z. B. `node test/smoke.mjs sails`
   const only = process.argv.slice(2);
-  const parts = { desktop, obrigado, sails, current, phone, offline };
+  const parts = { desktop, obrigado, sails, current, route, phone, offline };
   for (const [name, part] of Object.entries(parts)) if (!only.length || only.includes(name)) await part();
   console.log(`Oberfläche: ${only.join(", ") || "alles"} in Ordnung`);
 } finally {

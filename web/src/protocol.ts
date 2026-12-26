@@ -14,7 +14,7 @@ export interface Controls {
   twist: Triple;
   /** Prozent der Sehne */
   camber: Triple;
-  /** Bindereff im Groß: 0 = voll, sonst Nummer des Reffs */
+  /** Bindereff im Groß: 0 = voll, sonst Nummer des Reffs, −1 = geborgen (nur per Link) */
   reef: number;
   /** Fock ausgerollt, 0…1 */
   jib: number;
