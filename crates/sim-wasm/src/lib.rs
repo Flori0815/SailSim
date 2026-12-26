@@ -1,10 +1,11 @@
 //! wasm-bindgen-Schicht, sonst nichts. Dateien lädt die aufrufende Seite.
 use sim_core::aero::strips::SailTrim;
 use sim_core::boat::Boat;
+use sim_core::current::Current;
 use sim_core::env::{FlatWater, LogWind};
 use sim_core::hull::form::{HullForm, Resolution};
 use sim_core::hull::mesh::Mesh;
-use sim_core::math::Quat;
+use sim_core::math::{Quat, Vec3};
 use sim_core::sim::{Component, Controls, Helm, Sim, SimState, Yacht, DEFAULT_DT, SNAPSHOT_FIELDS};
 use sim_core::tables::OrcTables;
 use sim_core::waves::{Jonswap, Waves};
@@ -15,6 +16,8 @@ const N_WAVES: usize = 32;
 const SPREAD: f64 = 2.0;
 /// Änderungen blenden über: signifikante Höhe in m je Sekunde (Setzung)
 const RAMP: f64 = 0.2;
+/// Strom ändert sich um höchstens so viele m/s je Sekunde (Setzung)
+const TIDE: f64 = 0.05;
 /// Reffen und Rollen: Anteil je Sekunde. Schneller als an Bord, damit man nicht wartet (Setzung)
 const REEFING: [f64; 3] = [0.04, 0.2, 0.2];
 
@@ -34,7 +37,14 @@ impl SeaState {
 #[wasm_bindgen]
 pub struct WasmSim {
     sim: Sim,
+    /// übers Wasser, damit rechnet die Simulation
     wind: LogWind,
+    /// 10 m Höhe, über Grund
+    ground_wind: Vec3,
+    /// jetzt und gewünscht
+    current: [Current; 2],
+    /// Weg des Wassers über Grund seit dem Start, m
+    drift: Vec3,
     sea: Waves,
     /// jetzt und gewünscht
     sea_state: [SeaState; 2],
@@ -73,6 +83,9 @@ impl WasmSim {
         Ok(Self {
             sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT),
             wind: LogWind::from_twa(0.0, 0.0),
+            ground_wind: Vec3::ZERO,
+            current: [Current::default(); 2],
+            drift: Vec3::ZERO,
             sea: Waves::new(f64::INFINITY),
             sea_state: [SeaState::CALM; 2],
             set: [1.0, 1.0, 0.0],
@@ -86,9 +99,37 @@ impl WasmSim {
     }
 
     /// Windsee: signifikante Höhe m, Periode s, Laufrichtung rad, Wassertiefe m
-    /// (`Infinity` = tief). Wirkt nicht schlagartig, sondern blendet über.
-    pub fn set_sea(&mut self, hs: f64, tp: f64, dir: f64, depth: f64) {
-        self.sea_state[1] = SeaState { hs, tp, dir, depth };
+    /// (`Infinity` = tief). Wirkt nicht schlagartig, sondern blendet über. Die Periode gilt am
+    /// festen Ort. `false`: Diese Wellen kommen gegen den Strom nicht an, das Wasser bleibt glatt.
+    pub fn set_sea(&mut self, hs: f64, tp: f64, dir: f64, depth: f64) -> bool {
+        let period = self.current[1].period_in_water(tp, dir, depth);
+        let hs = if period.is_some() { hs } else { 0.0 };
+        self.sea_state[1] = SeaState { hs, tp: period.unwrap_or(tp), dir, depth };
+        period.is_some()
+    }
+
+    /// Strom in m/s, setzt in Richtung `set` (rad)
+    pub fn set_current(&mut self, speed: f64, set: f64) {
+        self.current[1] = Current::new(speed, set);
+    }
+
+    /// Strom nach Nord und Ost m/s; Weg des Wassers über Grund nach Nord und Ost m; Wind übers
+    /// Wasser: Stärke m/s, woher rad
+    pub fn flow(&self) -> Vec<f64> {
+        let (c, d, w) = (self.current[0].velocity, self.drift, self.wind.at_ref);
+        vec![c.x, c.y, d.x, d.y, w.norm(), (-w.y).atan2(-w.x)]
+    }
+
+    fn blend_current(&mut self, seconds: f64) {
+        let [now, want] = &mut self.current;
+        let gap = want.velocity - now.velocity;
+        let step = gap.norm();
+        now.velocity =
+            if step <= TIDE * seconds { want.velocity } else { now.velocity + gap * (TIDE * seconds / step) };
+        self.wind.at_ref = now.wind_over_water(self.ground_wind);
+        if seconds.is_finite() {
+            self.drift += now.velocity * seconds;
+        }
     }
 
     /// Je Welle kx, ky, Amplitude, ω, Phase: η = Σ a cos(kx x + ky y - ω t + φ)
@@ -118,9 +159,10 @@ impl WasmSim {
         self.sea = Waves::sea(&spectrum, now.dir, SPREAD, now.depth, N_WAVES, 1);
     }
 
-    /// Wind in m/s und rad, positiv = von Steuerbord bei Kurs Nord
+    /// Wind über Grund in m/s und rad, positiv = von Steuerbord bei Kurs Nord
     pub fn set_wind(&mut self, tws: f64, twa: f64) {
-        self.wind = LogWind::from_twa(tws, twa);
+        self.ground_wind = LogWind::from_twa(tws, twa).at_ref;
+        self.wind.at_ref = self.current[0].wind_over_water(self.ground_wind);
     }
 
     pub fn set_controls(&mut self, flat: f64, red: f64, course: f64) {
@@ -183,6 +225,8 @@ impl WasmSim {
         s.slow[0] = speed;
         self.sim.state = s;
         self.sim.time = 0.0;
+        self.blend_current(f64::INFINITY);
+        self.drift = Vec3::ZERO;
         self.sim.controls.course = course;
         self.sim.rest_booms(&self.wind);
     }
@@ -237,6 +281,7 @@ impl WasmSim {
     }
 
     pub fn step(&mut self, n: u32) {
+        self.blend_current(n as f64 * self.sim.dt);
         self.blend_sea(n as f64 * self.sim.dt);
         self.blend_sails(n as f64 * self.sim.dt);
         for _ in 0..n {

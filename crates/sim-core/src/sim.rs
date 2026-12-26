@@ -71,9 +71,10 @@ pub enum Component {
     Diffraction,
     Propulsion,
     Code0,
+    WaveDrag,
 }
 
-pub const N_COMP: usize = 22;
+pub const N_COMP: usize = 23;
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
 /// krängendes Moment N·m) in der Reihenfolge von `Component::ALL`.
@@ -106,6 +107,7 @@ impl Component {
         Self::Diffraction,
         Self::Propulsion,
         Self::Code0,
+        Self::WaveDrag,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -131,6 +133,7 @@ impl Component {
             Self::Diffraction => "Beugung der Wellen",
             Self::Propulsion => "Propeller, Welle, Bugstrahltunnel",
             Self::Code0 => "Code 0 (Streifen)",
+            Self::WaveDrag => "Zusatzwiderstand Seegang (nur Polaren)",
         }
     }
 }
@@ -457,6 +460,9 @@ pub struct Sim {
     pub controls: Controls,
     pub enabled: Enabled,
     pub locks: Locks,
+    /// Mittlerer Zusatzwiderstand im Seegang, N. Nur für stationäre Rechnungen in glattem
+    /// Wasser: im Zeitbereich steckt ein Teil davon schon in Druck und Beugung.
+    pub wave_drag: f64,
 }
 
 impl Sim {
@@ -475,6 +481,7 @@ impl Sim {
             controls: Controls::default(),
             enabled,
             locks: Locks { heave: curve, pitch: curve, yaw: !free },
+            wave_drag: 0.0,
         }
     }
 
@@ -691,6 +698,7 @@ impl Sim {
             (Component::HullFriction, row(track, -hydro.hull_friction, 0.0, 0.0, 0.0)),
             (Component::AppendageFriction, row(track, -hydro.appendage_friction, 0.0, 0.0, 0.0)),
             (Component::Propulsion, row(track, -hydro.propulsion, 0.0, 0.0, 0.0)),
+            (Component::WaveDrag, row(track, -self.wave_drag, 0.0, 0.0, 0.0)),
             (Component::Residuary, row(track, -residuary, 0.0, 0.0, 0.0)),
             (Component::Induced, row(track, -hydro.induced, 0.0, 0.0, 0.0)),
             (Component::SideForce, row(track, 0.0, -hydro.side, -hydro.rm_side, 0.0)),

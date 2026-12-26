@@ -170,6 +170,30 @@ async function sails() {
   await t.close();
 }
 
+/** Strom: Stromdreieck, Wind übers Wasser, abgewiesene Wellen */
+async function current() {
+  const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", "?boot=obrigado");
+  assert.ok(await t.page.locator("#g-sog").evaluate((e) => e.parentElement.hidden), "ohne Strom keine Anzeige über Grund");
+  await t.slide("Strom", 2);
+  await t.slide("Setzt nach", 180);
+  await t.click("10×");
+  await t.page.waitForTimeout(9000);
+  // Kurs Nordwest, Strom nach Süd: Wind aus Nord nimmt um 2 kn ab
+  assert.match(await t.page.locator("fieldset", { hasText: "Strömung" }).innerText(), /mit 8,0 kn aus 000°/);
+  const [v, c, sog, cog] = [await t.gauge("speed"), await t.gauge("course"), await t.gauge("sog"), await t.gauge("cog")];
+  const rad = Math.PI / 180;
+  const [n, e] = [v * Math.cos(c * rad) - 2, v * Math.sin(c * rad)];
+  console.log(`Strom 2 kn nach Süd: ${v} kn auf ${c}° -> über Grund ${sog} kn auf ${cog}°`);
+  assert.ok(Math.abs(sog - Math.hypot(n, e)) < 0.12 && Math.abs(cog - ((Math.atan2(e, n) / rad + 360) % 360)) < 1.5);
+  await t.slide("Strom", 4);
+  await t.slide("Setzt nach", 0);
+  await t.slide("Höhe", 0.5);
+  await t.page.getByText("brechen vorher").waitFor();
+  await t.shot("strom");
+  assert.deepEqual(t.errors, []);
+  await t.close();
+}
+
 /** Zweites Boot über die Adresse, dazu die Lizenztexte */
 async function obrigado() {
   const t = await open({ viewport: { width: 1360, height: 860 } }, "localhost", "?boot=obrigado");
@@ -233,7 +257,7 @@ async function offline() {
 try {
   // Mit Namen als Argument nur diese Teile, z. B. `node test/smoke.mjs sails`
   const only = process.argv.slice(2);
-  const parts = { desktop, obrigado, sails, phone, offline };
+  const parts = { desktop, obrigado, sails, current, phone, offline };
   for (const [name, part] of Object.entries(parts)) if (!only.length || only.includes(name)) await part();
   console.log(`Oberfläche: ${only.join(", ") || "alles"} in Ordnung`);
 } finally {

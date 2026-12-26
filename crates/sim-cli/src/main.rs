@@ -3,6 +3,7 @@ mod code0;
 mod m4;
 mod m6;
 mod m7;
+mod polars;
 
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
@@ -27,6 +28,8 @@ sailsim trim-m4                                Trimm der Segelstreifen optimiere
 sailsim trim-code0                             Trimm mit Code 0 (Obrigado), schreibt validation/code0_trim.csv
 sailsim report-m4 [datei.md]                   Segelstreifen: Polare, Kräfte gegen ORC, Wende, Halse
 sailsim report-m7 [datei.md]                   Seegang: Bewegungen, Zusatzwiderstand, Fahrt
+sailsim wave-drag                              Zusatzwiderstand der Obrigado je Fahrt, Winkel und Wellenlänge
+sailsim polars                                 Polaren für Routing, schreibt polars/ (vorher scripts/fetch_orc_flying.sh)
 sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
 sailsim report-m6 [datei.md]                   Dehler 37 gegen Testpolare, Obrigado mit Fehlerband, schreibt polars/
 sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
@@ -558,6 +561,8 @@ fn main() -> Res<()> {
         Some("report-m7") => m7::report(args.get(1))?,
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
+        Some("wave-drag") => polars::wave_drag()?,
+        Some("polars") => polars::write()?,
         Some("trim-code0") => code0::trims()?,
         Some("report-m4") => m4::report(args.get(1))?,
         Some(cmd @ ("series" | "series-netz" | "series-6dof" | "series-segel")) => {

@@ -8,7 +8,7 @@ import yd41Sea from "../../boats/yd41_seakeeping.csv?raw";
 import obrigadoSea from "../../boats/obrigado_seakeeping.csv?raw";
 import init, { WasmSim } from "./pkg/sim_wasm";
 import wasmUrl from "./pkg/sim_wasm_bg.wasm?url";
-import { DEEP, DEG, KNOT, START, wrap, type Controls, type FromWorker, type ToWorker, type Triple } from "./protocol";
+import { DEEP, DEG, KNOT, START, wrap, type Controls, type Flow, type FromWorker, type ToWorker, type Triple } from "./protocol";
 import { assist } from "./trim";
 
 // Der Name des Workers trägt die Wahl des Boots
@@ -33,6 +33,7 @@ let controls: Controls | undefined;
 let index: Record<string, number> = {};
 let rate = 1;
 let owed = 0;
+let blocked = false;
 let last = 0;
 const spent: { real: number; sim: number }[] = [];
 
@@ -54,10 +55,16 @@ function create(orc: string[]): WasmSim {
   return s;
 }
 
+function flow(s: WasmSim): Flow {
+  const f = s.flow();
+  return { current: [f[0], f[1]], moved: [f[2], f[3]], tws: f[4] / KNOT, twd: f[5] / DEG, blocked };
+}
+
 /** Überträgt die Regler; der Trimm folgt auf Wunsch dem wahren Windwinkel */
 function steer(s: WasmSim, c: Controls) {
   s.set_wind(c.tws * KNOT, c.twd * DEG);
-  s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity);
+  s.set_current(c.drift * KNOT, c.set * DEG);
+  blocked = !s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity) && c.hs > 0;
   s.set_controls(1, 2, c.course * DEG);
   const code0 = c.code0 && s.code0().length > 0;
   s.set_sails(c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
@@ -65,9 +72,10 @@ function steer(s: WasmSim, c: Controls) {
   else s.helm_rudder(c.rudder * DEG);
   if (c.assist) {
     const snap = s.snapshot();
+    const wind = flow(s);
     const track = Math.atan2(2 * (snap[4] * snap[7] + snap[5] * snap[6]), 1 - 2 * (snap[6] ** 2 + snap[7] ** 2)) / DEG;
     const drift = (snap[index.lee] * snap[index.leeway]) / DEG;
-    Object.assign(c, assist(c.tws, wrap(c.twd - track - drift), snap[index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
+    Object.assign(c, assist(wind.tws, wrap(wind.twd - track - drift), snap[index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
   }
   const rad = (v: Triple) => new Float64Array(v.map((x) => x * DEG));
   s.set_trim(rad(c.sheet), rad(c.twist), new Float64Array(c.camber.map((x) => x / 100)));
@@ -110,7 +118,7 @@ function tick() {
   const sails = sim.sails();
   const waves = sim.waves();
   const { sheet, twist, camber } = controls;
-  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, set: [...sim.sail_set()], rate: sum.sim / sum.real }, [
+  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, set: [...sim.sail_set()], flow: flow(sim), rate: sum.sim / sum.real }, [
     snapshot.buffer,
     sails.buffer,
     waves.buffer,

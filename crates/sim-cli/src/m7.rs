@@ -43,19 +43,24 @@ fn response(y: &Yacht, omega: f64, dir: f64) -> [f64; 2] {
     sum.map(|c| c[0].hypot(c[1]) * 2.0 / (4 * n) as f64 / a)
 }
 
-struct Tow {
+pub struct Tow {
     /// davon Druckintegration, Strahlung, Beugung
     parts: [f64; 3],
     /// mittlere Bremskraft, N
     drag: f64,
     /// Zusatzwiderstand aus der abgestrahlten Energie, N
-    energy: f64,
+    pub energy: f64,
     heave: f64,
     pitch: f64,
 }
 
-/// Schleppversuch: gegen die Welle, Fahrt festgehalten, Tauchen und Stampfen frei
 fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -> Tow {
+    tow_at(y, sections, speed, wave, 0.0)
+}
+
+/// Schleppversuch: Fahrt festgehalten, Tauchen und Stampfen frei. `mu`: woher die Welle
+/// kommt, vom Bug aus, 0 bis unter 90°; schräg sind Rollen und Querbewegung festgehalten.
+pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>, mu: f64) -> Tow {
     let mut s = Sim::new(y.clone(), SimState::at_rest(), DT);
     only(
         &mut s,
@@ -64,9 +69,9 @@ fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -
     s.locks.yaw = true;
     s.state.nu[0] = speed;
     let (a, length) = wave.unwrap_or((0.0, 10.0));
-    let w = Waves::regular(a, length, PI, DEEP);
+    let w = Waves::regular(a, length, PI + mu, DEEP);
     let (k, omega) = (w.waves[0].k, w.waves[0].omega);
-    let encounter = omega + k * speed;
+    let encounter = omega + k * speed * mu.cos();
     let calm = LogWind::from_twa(0.0, 0.0);
     let n = (2.0 * PI / encounter / DT).round() as usize;
     // Abschnitte: Lage, Breite, b' = b - U da/dx bei der Begegnungsfrequenz
@@ -93,6 +98,9 @@ fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -
     for i in 0..settle + count {
         s.step(&w, &calm);
         s.state.nu[0] = speed;
+        if mu != 0.0 {
+            [1, 3, 5].iter().for_each(|j| s.state.nu[*j] = 0.0);
+        }
         if i < settle {
             continue;
         }
@@ -117,8 +125,10 @@ fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -
         }
     }
     // Leistung ½ b' V² je Länge, je Begegnungsperiode kommt das Boot eine Wellenlänge
-    // gegen die Welle voran: R λ = T_e ∫ ½ b' V² dx, also R = k/(2 ω_e) ∫ b' V² dx
-    let energy = k / (2.0 * encounter) * damping.iter().zip(&square).map(|(b, q)| b * 2.0 * q * dx).sum::<f64>();
+    // gegen die Welle voran: R λ = T_e ∫ ½ b' V² dx, also R = k/(2 ω_e) ∫ b' V² dx. Die Kraft
+    // wirkt in Laufrichtung der Welle, längs bleibt davon cos μ
+    let energy =
+        k * mu.cos() / (2.0 * encounter) * damping.iter().zip(&square).map(|(b, q)| b * 2.0 * q * dx).sum::<f64>();
     Tow { parts, drag: force, energy, heave: 0.5 * (hi[0] - lo[0]) / a, pitch: 0.5 * (hi[1] - lo[1]) / (a * k) }
 }
 

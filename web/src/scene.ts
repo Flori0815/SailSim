@@ -1,7 +1,7 @@
 /** 3D-Ansicht. Alles hängt in einer Gruppe mit den Achsen der Physik (x Nord, y Ost, z unten). */
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { DEG, KNOT, type Hull, type Rig, type Triple } from "./protocol";
+import { DEG, KNOT, type Flow, type Hull, type Rig, type Triple } from "./protocol";
 import { SUN, skyDome } from "./sky";
 import { Spray, type Probe } from "./spray";
 import { Water } from "./water";
@@ -90,6 +90,7 @@ export class Scene {
   private yaw = 0;
   private lastYaw = 0;
   private windward = 1;
+  private buoys: THREE.Group[] = [];
   private mode: View = "outside";
   private track = new THREE.BufferGeometry();
   private trackPoints: number[] = [];
@@ -145,6 +146,22 @@ export class Scene {
     );
     this.streaks.frustumCulled = false;
     this.world.add(this.streaks);
+
+    // Tonnen vor Anker, im Raster über Grund; nur bei Strom
+    const paint = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.5 });
+    for (let i = 0; i < 9; i++) {
+      const paintwork = paint(i % 2 ? "#1c8a4b" : "#c8281e");
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 1.3, 20), paintwork);
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.45, 2, 12), paintwork);
+      const mark = new THREE.Mesh(i % 2 ? new THREE.ConeGeometry(0.4, 0.8, 16) : new THREE.CylinderGeometry(0.35, 0.35, 0.7, 16), paintwork);
+      tower.position.y = 1.6;
+      mark.position.y = 3;
+      const buoy = new THREE.Group();
+      buoy.add(body, tower, mark);
+      buoy.visible = false;
+      this.buoys.push(buoy);
+      this.scene.add(buoy);
+    }
 
     this.orbit = new OrbitControls(this.camera, canvas);
     this.orbit.enableDamping = !this.calm;
@@ -341,7 +358,8 @@ export class Scene {
   }
 
   /** `sails`: je Streifen Vorliek, Höhe, Sehne, Winkel, Zirkulation; `camber` in Prozent */
-  update(s: Float64Array, sails: Float64Array, waves: Float64Array, camber: Triple, set: number[], rudder: number, boom: number, tws: number, twd: number) {
+  update(s: Float64Array, sails: Float64Array, waves: Float64Array, camber: Triple, set: number[], rudder: number, boom: number, flow: Flow) {
+    const { tws, twd } = flow;
     const pos = new THREE.Vector3(s[1], s[2], s[3]);
     // Neustart: Spur verwerfen
     if (s[0] < this.lastTime) this.trackPoints = [];
@@ -351,6 +369,7 @@ export class Scene {
     this.yaw = Math.atan2(2 * (s[4] * s[7] + s[5] * s[6]), 1 - 2 * (s[6] ** 2 + s[7] ** 2));
     this.water.update(waves, pos.x, pos.y, s[0], tws * KNOT, (twd + 180) * DEG);
     this.drawTrack(pos);
+    this.drawBuoys(pos, flow);
     if (!sails.length || !this.sails.length) return;
     this.sails.forEach((m, k) => {
       const strips = sails.subarray(k * STRIPS * 5, (k + 1) * STRIPS * 5);
@@ -365,6 +384,27 @@ export class Scene {
     const { y } = clew(0);
     if (Math.abs(y) > 0.3) this.windward = -Math.sign(y);
     this.drawStowed(set, boom);
+  }
+
+  /** Die nächsten neun Tonnen eines Rasters, das über Grund ruht */
+  private drawBuoys(pos: THREE.Vector3, flow: Flow) {
+    const [n, e] = flow.current;
+    const speed = Math.hypot(n, e);
+    const GRID = 90;
+    const [x, y] = [pos.x + flow.moved[0], pos.y + flow.moved[1]];
+    const [i0, j0] = [Math.round(x / GRID - 0.35), Math.round(y / GRID - 0.35)];
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        // Jede Rasterstelle behält ihre Tonne und damit ihre Farbe
+        const slot = (((i0 + i) % 3) + 3) % 3 * 3 + (((j0 + j) % 3) + 3) % 3;
+        const b = this.buoys[slot];
+        const [bx, by] = [(i0 + i + 0.35) * GRID - x, (j0 + j + 0.35) * GRID - y];
+        b.visible = speed > 0.02;
+        b.position.set(bx, this.water.height(bx, by) + 0.1, by);
+        // Der Strom legt sie an der Kette schräg
+        const lean = Math.min(0.35, 0.18 * speed);
+        b.rotation.set((lean * e) / (speed || 1), 0, (-lean * n) / (speed || 1));
+      }
   }
 
   private drawTrack(p: THREE.Vector3) {

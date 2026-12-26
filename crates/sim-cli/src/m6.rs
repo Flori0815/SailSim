@@ -13,7 +13,7 @@ const TWS: [f64; 9] = [4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0, 25.0];
 const TWA: [f64; 13] = [35.0, 40.0, 45.0, 52.0, 60.0, 75.0, 90.0, 110.0, 120.0, 135.0, 150.0, 165.0, 180.0];
 const SAMPLES: usize = 64;
 
-fn load(name: &str) -> Res<Boat> {
+pub fn load(name: &str) -> Res<Boat> {
     Ok(Boat::from_toml(&read(&format!("boats/{name}.toml"))?)?)
 }
 

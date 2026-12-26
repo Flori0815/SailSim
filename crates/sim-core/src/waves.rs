@@ -53,6 +53,11 @@ pub struct Jonswap {
 }
 
 impl Jonswap {
+    /// `n` Frequenzen, die je den gleichen Anteil m0/n der Energie vertreten
+    pub fn frequencies(&self, n: usize) -> Vec<f64> {
+        let c = self.cumulative();
+        (0..n).map(|i| c[c.partition_point(|p| p.1 < (i as f64 + 0.5) / n as f64)].0).collect()
+    }
     fn shape(&self, omega: f64) -> f64 {
         let r = omega * self.tp / (2.0 * PI);
         let sigma = if r <= 1.0 { 0.07 } else { 0.09 };

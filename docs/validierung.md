@@ -340,6 +340,47 @@ Es gibt für das Boot keine Messung und kein Zertifikat mit Code 0. Die Tabelle 
 **Modelländerung:** Fock und Code 0 mit je einem Wirbel über die Sehne konvergierten nicht.
 Zwischen Code 0 und den anderen Segeln sind es jetzt zwei Wirbel (`CHORDWISE`).
 
+## Strömung
+
+Geprüft: Wind und Strom um denselben Vektor verschoben geben dieselbe Fahrt durchs Wasser. SOG und KüG im Browser stimmen
+mit dem Stromdreieck überein. Der Übergang nach einer Änderung (0,05 m/s je Sekunde) ist gesetzt.
+
+## Polaren für Routing
+
+**Geprüft**
+
+- Ohne Code 0 und Seegang ist die Tabelle gleich der Polare aus M6: auf 0,1 % an gemeinsamen Punkten, auf 0,6 % dazwischen.
+- Ein fliegendes Segel mit Form und Beiwerten der Fock gibt exakt die Kräfte der Fock.
+- Der Zusatzwiderstand bei 5 kn und 12 m Welle von vorn ist gleich dem Wert im M7-Bericht.
+- Mehr Welle von vorn macht nie schneller.
+
+**Dämpfung bei kurzen Wellen.** Die Abschnittstabelle aus M7 endet bei 4,2 1/s, gegenan reichen die Begegnungsfrequenzen
+bis etwa 9 1/s. Den letzten Wert festzuhalten überschätzte die Dämpfung dort dreifach. `obrigado_sections_high.csv` ergänzt
+5 bis 10 1/s. Der Deckel gegen irreguläre Frequenzen ist dort feiner; ein viermal feineres Netz ändert die Summe um höchstens 1,5 %.
+
+**Zusatzwiderstand ist unsicher.** Bei 16 kn, 45°, Hs 1 m und 4 s:
+
+| Quelle | Fahrt gegen glattes Wasser |
+|---|--:|
+| Zeitsimulation M7 | −3 % |
+| Polare, `waveDrag` 0,5 | −9 % |
+| Polare, `waveDrag` 1 (Standard) | −20 % |
+
+Die Zeitsimulation gibt höchstens etwa die Hälfte der Energiebilanz, siehe M7. Nicht enthalten sind Reflexion an kurzen
+Wellen, Verlust an Segelkraft durch Stampfen und Schläge. Der Ansatz wächst mit Hs² und überschätzt steile Wellen.
+Entscheiden kann das nur ein Logbuch mit Seegang. Kalibriert ist nichts.
+
+**Doppelt gezählt:** ORC-Zertifikate enthalten schon einen Zuschlag für Seegang. Das Modell für glattes Wasser traf sie in M6
+im Mittel auf 1,2 %, ist also eher etwas zu langsam für wirklich glattes Wasser.
+
+**Annahmen**
+
+- Code 0: Maße geschätzt, quadratischer Widerstand wie bei der Fock, Druckpunkt im Flächenschwerpunkt.
+- Grenzen der Segelwahl: 25° Krängung (Setzung), Code 0 bis 16 kn AWS und bei 45 bis 110° AWA (UK Sailmakers).
+- Über 20 kn sind Beiwerte und Restwiderstand extrapoliert. Ab 25 kn hält hoch am Wind kein Segel die 25° ein; die
+  Crew würde dort offener trimmen als `flat` 0,53 zulässt.
+- Kein Surfen, kein Zusatzwiderstand bei Wellen ab 90°.
+
 ## Anzeige
 
 Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen

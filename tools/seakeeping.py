@@ -5,6 +5,7 @@ angenähert durch ein Zustandsraummodell mit gemeinsamen Polen. Schreibt boats/<
     pip install capytaine
     cargo build --release -p sim-cli
     python tools/seakeeping.py obrigado
+    python tools/seakeeping.py --high obrigado    (nur Dämpfung je Abschnitt bei 5 bis 10 1/s)
 
 Achsen der Ausgabe wie im Kern: x vorn, y Steuerbord, z unten, Bezug O.
 Zeitgesetz exp(-iωt). Kraft der Strahlung: -(A·a + B·v).
@@ -51,10 +52,10 @@ def load(name):
     return cpt.Mesh(vertices=v, faces=faces, name=name), info
 
 
-def body(mesh):
+def body(mesh, lid=0.3):
     m = mesh.immersed_part()
     # Deckel gegen irreguläre Frequenzen
-    lid = m.generate_lid(z=-0.02, faces_max_radius=0.3)
+    lid = m.generate_lid(z=-0.02, faces_max_radius=lid)
     dofs = cpt.rigid_body_dofs(rotation_center=(0, 0, 0))
     b = cpt.FloatingBody(mesh=m, dofs=dofs, lid_mesh=lid, center_of_mass=np.zeros(3), name=mesh.name)
     return b
@@ -225,11 +226,11 @@ def m_x(b):
     return float((m.faces_areas * -m.faces_normals[:, 2] * m.faces_centers[:, 0]).sum())
 
 
-def heave_sections(b, edges):
+def heave_sections(b, edges, omegas=OMEGA):
     s = cpt.BEMSolver()
     out = []
     c = b.mesh.faces_centers[:, 0]
-    for w in OMEGA:
+    for w in omegas:
         r = s.solve(cpt.RadiationProblem(body=b, omega=w, radiating_dof="Heave", rho=RHO, g=G))
         p = r.pressure[: b.mesh.nb_faces]
         # Kraft nach oben je Paneel bei Bewegung mit 1 m Ausschlag: F = ω²A + iωB
@@ -241,6 +242,30 @@ def heave_sections(b, edges):
     return out
 
 
+def split(mesh):
+    """Jedes Dreieck in vier"""
+    p = mesh.vertices[mesh.faces[:, :3]]
+    a, b, c = p[:, 0], p[:, 1], p[:, 2]
+    ab, bc, ca = (a + b) / 2, (b + c) / 2, (c + a) / 2
+    v = np.stack([a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca], 1).reshape(-1, 3)
+    i = np.arange(len(v)).reshape(-1, 3)
+    return cpt.Mesh(vertices=v, faces=i[:, [0, 1, 2, 2]], name=mesh.name)
+
+
+def high(name):
+    """Kurze Wellen gegenan: Begegnungsfrequenzen über OMEGA. Mit dem groben Deckel stören dort
+    irreguläre Frequenzen; mit feinem Deckel ändert ein viermal feineres Netz die Summe um < 2 %."""
+    b = body(split(load(name)[0]), 0.12)
+    edges = np.linspace(b.mesh.vertices[:, 0].min(), b.mesh.vertices[:, 0].max(), 13)
+    o = [f"# Erzeugt mit tools/seakeeping.py --high {name}, {b.mesh.nb_faces} Paneele. Wie {name}_sections.csv, höhere Frequenzen.",
+         "omega,x_m,a33,b33"]
+    o += [",".join(f"{v:.6g}" for v in r) for r in heave_sections(b, edges, [5.0, 6.0, 7.0, 8.0, 9.0, 10.0])]
+    (ROOT / f"validation/reference/{name}_sections_high.csv").write_text("\n".join(o) + "\n")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--high"]:
+        high(sys.argv[2])
+        sys.exit()
     for n in sys.argv[1:] or ["yd41", "obrigado"]:
         main(n)

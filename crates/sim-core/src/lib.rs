@@ -7,6 +7,7 @@ pub mod aero;
 pub mod boat;
 pub mod body;
 pub mod control;
+pub mod current;
 pub mod env;
 pub mod foil;
 pub mod hull;

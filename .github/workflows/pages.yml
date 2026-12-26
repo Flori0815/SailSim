@@ -38,6 +38,11 @@ jobs:
       - run: scripts/build_wasm.sh
       - run: npm ci && npm run build
         working-directory: web
+      - name: Polaren für Routing nach /polare/
+        run: |
+          mkdir web/dist/polare
+          cp polars/obrigado.json polars/polar.js web/dist/polare/
+          python3 tools/polar_db.py build web/dist/polare/obrigado.sqlite
       - if: steps.check.outputs.enabled
         uses: actions/upload-pages-artifact@v3
         with:

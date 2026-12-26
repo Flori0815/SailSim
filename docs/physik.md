@@ -123,6 +123,31 @@ Grund wird auf die Ruhewassertiefe gestaucht. JONSWAP mit γ = 3,3, 32 Wellen gl
 Das Wellenfeld wird je Zeitschritt einmal ausgewertet, in Zeitmitte an der vorausgerechneten Lage. Die Hydrostatik
 folgt der Lage in jeder RK4-Stufe.
 
+## Strömung
+
+`current.rs`: Der Strom ist überall gleich. Gerechnet wird im mitbewegten Wasser, sonst ändert sich nichts:
+
+- Wind übers Wasser = Wind über Grund − Strom
+- Fahrt über Grund = Fahrt durchs Wasser + Strom
+- Wellen: ω = σ + k·U. Über Grund bleibt die Periode gleich, im Wasser ändert sie sich. Gegen starken Strom
+  hat die Gleichung keine Lösung: Die Wellen brechen vorher.
+
+Nicht enthalten: Scherung, Wirbel und die Änderung der Wellenhöhe durch den Strom.
+
+## Polaren für Routing
+
+`polars.rs`: Kräfte der Stufe A mit ORC-Beiwerten, `flat` je Punkt auf höchste Fahrt optimiert. Je Segel, Wind und
+Winkel entsteht die Fahrt V(D) über einem zusätzlichen Widerstand D. Jeder Seegang ist dann die höchste Lösung von
+v = V(Hs² · R(v)).
+
+**R** nach Gerritsma und Beukelman. Je Welle geht die abgestrahlte Leistung ½ b' V² in die Kraft
+R = k cos μ / (2 ω_e) · ∫ b' V² dx. b' = b − U da/dx kommt je Rumpfabschnitt aus Capytaine, V ist die Geschwindigkeit
+des Abschnitts gegen das Wasser aus dem Schleppversuch der Simulation. Das wird über JONSWAP (γ = 3,3) und cos²-Streuung
+gemittelt. Für Wellen ab 90° vom Bug ist R null.
+
+**Code 0** nach ORC VPP Documentation 2025, Abschnitt 5.2.5 („Headsail set flying“), Tab. 5.10, zwischen HHW/HLP 0,572 und
+0,675 interpoliert. Die effektive Höhe liegt bei 0,625 in der Mitte zwischen Fock und Spinnaker (Gl. 5.44).
+
 ## Propeller, Welle, Bugstrahltunnel
 
 `boat.rs`: D = ½ ρ V² (0,81 · PIPA + 0,07 · π/4 · d²). PIPA nach ORC VPP Documentation 2025, Gl. 6.17 bis 6.23, aus Maßen von

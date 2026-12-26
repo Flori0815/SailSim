@@ -22,7 +22,7 @@ export interface Controls {
   /** Fock bleibt hinter dem Code 0 stehen */
   keepJib: boolean;
   tws: number;
-  /** Richtung, aus der der Wind kommt */
+  /** Richtung, aus der der Wind kommt; beides über Grund */
   twd: number;
   /** signifikante Wellenhöhe in m, 0 = glattes Wasser */
   hs: number;
@@ -32,6 +32,9 @@ export interface Controls {
   sea: number;
   /** Wassertiefe in m */
   depth: number;
+  /** Strom in Knoten und Richtung, in die er setzt */
+  drift: number;
+  set: number;
 }
 
 /** Ab dieser Tiefe rechnet der Kern mit tiefem Wasser */
@@ -58,6 +61,8 @@ export const START: Controls = {
   tp: 4,
   sea: 0,
   depth: DEEP,
+  drift: 0,
+  set: 90,
 };
 
 /** Boot aus der Adresse, `?boot=obrigado` */
@@ -80,6 +85,19 @@ export interface Rig {
   code0: number[];
 }
 
+/** Strömung und Wind, wie ihn das Boot auf dem bewegten Wasser hat */
+export interface Flow {
+  /** Strom nach Nord und Ost, m/s */
+  current: [number, number];
+  /** Weg des Wassers über Grund, m */
+  moved: [number, number];
+  /** kn und Grad, woher */
+  tws: number;
+  twd: number;
+  /** Die eingestellten Wellen kommen gegen den Strom nicht an */
+  blocked: boolean;
+}
+
 export interface Hull {
   vertices: Float64Array;
   triangles: Uint32Array;
@@ -89,7 +107,7 @@ export interface Hull {
 
 export type FromWorker =
   | { type: "ready"; fields: string[]; hull: Hull; rig: Rig }
-  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; set: number[]; rate: number }
+  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; set: number[]; flow: Flow; rate: number }
   | { type: "bench"; factor: number; fine: number }
   | { type: "diverged" }
   | { type: "error"; message: string };

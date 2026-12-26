@@ -8,7 +8,8 @@ das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind
 aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft.
 **M6** (Obrigado, Dehler 37 mit Flügelkiel): 13 von 14 Punkten der Testpolare erfüllt, Propeller, Welle und Bugstrahltunnel eingerechnet, Polare mit Fehlerband für Routing in `polars/`.
 **M7** (Seegang): Bewegungen treffen Capytaine auf 2 %. Der Zusatzwiderstand ist höchstens etwa halb so groß wie nach Gerritsma und Beukelman.
-Dazu Bindereffs im Groß, Rollfock und für die Obrigado ein Code 0 (nicht validiert, siehe `docs/validierung.md`).
+**Polaren für Routing**: Fahrt der Obrigado für acht Segelgarderoben über Wind und Seegang, als JSON, SQLite und CSV, siehe [polars/README.md](polars/README.md).
+Dazu Strömung, Bindereffs im Groß, Rollfock und für die Obrigado ein Code 0 (nicht validiert, siehe `docs/validierung.md`).
 
 ```bash
 scripts/fetch_orc.sh                 # ORC-Tabellen laden (nicht im Repo, siehe THIRD_PARTY.md)
@@ -20,6 +21,8 @@ cargo run --release -p sim-cli -- trim-m4                   # Segeltrimm optimie
 cargo run --release -p sim-cli -- report-m4                 # Segelstreifen: Polare, Wende, Halse
 cargo run --release -p sim-cli -- report-m6                 # Dehler 37, Obrigado, schreibt polars/ (1 min)
 cargo run --release -p sim-cli -- report-m7                 # Seegang: Bewegungen, Zusatzwiderstand, Fahrt (2 min)
+scripts/fetch_orc_flying.sh && cargo run --release -p sim-cli -- polars   # Polaren für Routing (10 s)
+python3 tools/polar_db.py build                              # daraus SQLite und CSV
 cargo run --release -p sim-cli -- balance 14 52 0.80 2      # Kraftbilanz: TWS TWA flat RED
 cargo run --release -p sim-cli -- series 14 52 0.80 2 120   # Zeitreihe als CSV
 ```
@@ -59,6 +62,8 @@ Strahlung und Beugung neu rechnen (nur nach Änderungen an der Rumpfform, je Boo
 ```bash
 pip install capytaine==3.1.0 scipy
 python tools/seakeeping.py yd41 obrigado
+python tools/seakeeping.py --high obrigado                   # Dämpfung für kurze Wellen
+cargo run --release -p sim-cli -- wave-drag                  # Zusatzwiderstand für die Polaren (6 min)
 ```
 
 - [docs/m1_bericht.md](docs/m1_bericht.md): Vergleichsbericht, automatisch erzeugt

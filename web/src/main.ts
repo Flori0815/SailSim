@@ -1,5 +1,5 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
-import { BOATS, DEEP, DEG, KNOT, START, steepest, wrap, type Controls, type FromWorker, type ToWorker, type Trim } from "./protocol";
+import { BOATS, DEEP, DEG, KNOT, START, steepest, wrap, type Controls, type Flow, type FromWorker, type ToWorker, type Trim } from "./protocol";
 import { Scene, type View } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
@@ -28,6 +28,8 @@ try {
 let snapshot: Float64Array | undefined;
 let index: Record<string, number> = {};
 let trim: Trim = controls;
+/** Wind übers Wasser: ihn spürt das Boot, auf ihn beziehen sich TWA und Polare */
+let flow: Flow = { current: [0, 0], moved: [0, 0], tws: controls.tws, twd: controls.twd, blocked: false };
 let achieved = 0;
 let rate = 1;
 
@@ -113,6 +115,16 @@ function showSea() {
   push();
 }
 
+const drift = slider("Strom", [0, 4, 0.1], (v) => (v ? `${num(v, 1)} kn` : "keiner"), (v) => ((controls.drift = v), showCurrent()));
+const setTo = slider("Setzt nach", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.set = v), showCurrent()));
+const currentHint = el("p", { className: "hint" });
+function showCurrent() {
+  drift.show(controls.drift);
+  setTo.show(controls.set);
+  setTo.root.hidden = currentHint.hidden = !controls.drift;
+  push();
+}
+
 const course = slider("Sollkurs", [0, 359, 1], (v) => `${compass(v)}°`, (v) => ((controls.course = v), push()));
 const rudder = slider(
   "Ruder",
@@ -161,7 +173,7 @@ const turn = el("button", {
   textContent: "Wenden",
   onclick: () => {
     const c = controls.helm === "auto" ? controls.course : Math.round(state().track);
-    controls.course = controls.twd + wrap(controls.twd - c);
+    controls.course = Math.round(flow.twd + wrap(flow.twd - c));
     helm("auto");
   },
 });
@@ -273,6 +285,7 @@ $("controls").append(
       textContent: "Höhe und Periode des Spektrums, einzelne Wellen werden bis doppelt so hoch. Die Bremswirkung der Wellen ist eher zu klein.",
     }),
   ),
+  group("Strömung", drift.root, setTo.root, currentHint),
   group(
     "Segel",
     el("p", {}, "Groß"),
@@ -304,15 +317,16 @@ tws.show(controls.tws);
 twd.show(controls.twd);
 showSails();
 showSea();
+showCurrent();
 showTrim();
 helm("auto");
 
 // Blickrichtung relativ zum Boot, damit „Von Luv“ auch nach der Wende stimmt
 const cameras: [string, () => number, View?][] = [
-  ["Von Lee", () => controls.twd + 180],
-  ["Von Luv", () => controls.twd],
+  ["Von Lee", () => flow.twd + 180],
+  ["Von Luv", () => flow.twd],
   ["Von achtern", () => state().yaw + 180],
-  ["Bug", () => state().yaw + 62 * Math.sign(wrap(controls.twd + 180 - state().yaw)), "bow"],
+  ["Bug", () => state().yaw + 62 * Math.sign(wrap(flow.twd + 180 - state().yaw)), "bow"],
   ["An Bord", () => state().yaw + 180, "aboard"],
 ];
 $("cameras").append(
@@ -343,13 +357,15 @@ const gauges = {
   awa: gauge("AWA", "°"),
   aws: gauge("AWS", " kn"),
   rudder: gauge("Ruder", "°"),
+  sog: gauge("FüG", " kn"),
+  cog: gauge("KüG", "°"),
 };
 Object.entries(gauges).forEach(([k, v]) => (v.parentElement!.id = `g-${k}`));
 
 function showGauges(s: Float64Array) {
   const { track } = state();
   const f = (k: string) => s[index[k]];
-  const twa = wrap(controls.twd - track);
+  const twa = wrap(flow.twd - track);
   const set = (t: Text, v: string) => t.data !== v && (t.data = v);
   set(gauges.speed, num(f("speed") / KNOT, 1));
   set(gauges.course, compass(track));
@@ -360,6 +376,16 @@ function showGauges(s: Float64Array) {
   set(gauges.awa, num(-f("lee") * Math.abs(f("awa") / DEG)));
   set(gauges.aws, num(f("aws") / KNOT, 1));
   set(gauges.rudder, num(f("rudder") / DEG));
+  const [cn, ce] = flow.current;
+  const moving = Math.hypot(cn, ce) > 0.02;
+  gauges.sog.parentElement!.parentElement!.hidden = gauges.cog.parentElement!.parentElement!.hidden = !moving;
+  if (moving) {
+    const [n, e] = [f("speed") * Math.cos(track * DEG) + cn, f("speed") * Math.sin(track * DEG) + ce];
+    set(gauges.sog, num(Math.hypot(n, e) / KNOT, 1));
+    set(gauges.cog, compass(Math.atan2(e, n) / DEG));
+  }
+  const text = `Übers Wasser weht der Wind mit ${num(flow.tws, 1)} kn aus ${compass(flow.twd)}°, darauf bezieht sich TWA. Die Tonnen liegen vor Anker.${flow.blocked ? " Wellen dieser Periode kommen gegen den Strom nicht an, sie brechen vorher. Das Wasser bleibt hier glatt." : ""}`;
+  if (currentHint.textContent !== text) currentHint.textContent = text;
   const label = Math.abs(twa) > 90 ? "Halsen" : "Wenden";
   if (turn.textContent !== label) turn.textContent = label;
   speed.textContent =
@@ -473,9 +499,9 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     code0.disabled = !m.rig.code0.length;
     showSails();
   } else if (m.type === "frame") {
-    ({ snapshot, trim } = m);
+    ({ snapshot, trim, flow } = m);
     achieved = m.rate;
-    scene?.update(m.snapshot, m.sails, m.waves, trim.camber, m.set, snapshot[index.rudder], snapshot[index.boom], controls.tws, controls.twd);
+    scene?.update(m.snapshot, m.sails, m.waves, trim.camber, m.set, snapshot[index.rudder], snapshot[index.boom], flow);
   } else if (m.type === "bench") {
     bench.disabled = false;
     benchOut.textContent = `Bis ${num(m.factor, 1)}-fache Echtzeit (${num(m.fine, 1)}-fach mit halbem Zeitschritt)`;
@@ -490,7 +516,7 @@ worker.onerror = (e) => notice(`Der Rechenkern ist abgestürzt: ${e.message}. Bi
 
 let slow = 0;
 function frame(now: number) {
-  scene?.render(snapshot, controls.tws, controls.twd);
+  scene?.render(snapshot, flow.tws, flow.twd);
   // Zahlen fünfmal je Sekunde, sonst sind sie nicht lesbar
   if (snapshot && now - slow > 200) {
     slow = now;
