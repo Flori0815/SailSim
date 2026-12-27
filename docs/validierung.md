@@ -482,8 +482,8 @@ bis etwa 9 1/s. Den letzten Wert festzuhalten überschätzte die Dämpfung dort 
 | Quelle | Fahrt gegen glattes Wasser |
 |---|--:|
 | Zeitsimulation M7 | −14 % |
-| Polare, `waveDrag` 0,5 | −8 % |
-| Polare, `waveDrag` 1 (Standard) | −15 % |
+| Polare, `waveDrag` 0,5 | −9 % |
+| Polare, `waveDrag` 1 (Standard) | −17 % |
 
 Die Zeitsimulation rechnet seit Dezember 2026 mit eigenen Wellen am Rumpf und tiefem Eintauchen, siehe M7. Bei höheren Wellen und wenig Wind bremst die
 Polare stärker als sie: 16 kn und 1,5 m −18 gegen −8 %, 10 kn und 1 m −50 gegen −37 %. In der Tabelle fehlen Reflexion an kurzen
