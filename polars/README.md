@@ -6,6 +6,7 @@
 | `polar.js` | Abfrage dazu: Interpolation, Segelwahl, Seegang, Strom |
 | `obrigado.sqlite` | dieselben Werte als Datenbank, nicht im Repo: `python3 tools/polar_db.py build` |
 | `csv/` | einzelne Polaren für qtVlm und OpenCPN |
+| `obrigado_motion.json` | Rollen, Stampfen und Beschleunigung im Seegang (`sailsim motion`) |
 | `obrigado.csv`, `_low`, `_high` | ältere Polare aus M6 mit Fehlerband, ohne Code 0, glattes Wasser |
 
 Online: `https://flori0815.github.io/SailSim/polare/` mit `polar.js`, `obrigado.json` und `obrigado.sqlite`.

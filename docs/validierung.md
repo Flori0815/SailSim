@@ -381,6 +381,20 @@ im Mittel auf 1,2 %, ist also eher etwas zu langsam für wirklich glattes Wasser
   Crew würde dort offener trimmen als `flat` 0,53 zulässt.
 - Kein Surfen, kein Zusatzwiderstand bei Wellen ab 90°.
 
+## Bewegung im Seegang für den Törnplaner
+
+`sailsim motion` fährt die Obrigado 360-mal drei Minuten durch JONSWAP-Seegang (18 min Rechenzeit auf vier Kernen) und
+schreibt `polars/obrigado_motion.json`: Rollen, Stampfen und Senkrechtbeschleunigung im Cockpit als Effektivwerte je
+Wellenhöhe, Periode und Richtung, Mittel aus drei Seegängen. Der Törnplaner macht daraus seine Skala.
+
+**Setzungen:** 16 kn Wind für alle Wellen, je Richtung ein Windwinkel, ein fester Trimm. Cockpit 0,3 Wasserlinienlängen
+hinter der Mitte. Wellen steiler als Hs/Lp = 0,06 sind mit dieser Steilheit gerechnet und mit der Höhe hochgerechnet.
+
+**Grenzen:** Eine der 360 Fahrten kenterte (bricht über 80° Lage ab) und fehlt im Mittel. Ab 2 m kurzer Welle streuen die
+Rollwerte stark, bei 2 m, 4 s und 45° etwa 18° gegen 12 und 10° bei den Nachbarn; das Boot läuft dort vermutlich aus
+dem Ruder (nicht einzeln geprüft). Für die Skala macht das nichts aus, dort gilt ohnehin die Stufe vor dem No-Go. Die
+Bewegungen sind gegen Capytaine geprüft (M7), nicht gegen Messungen an Bord.
+
 ## Anzeige
 
 Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen

@@ -138,6 +138,8 @@ struct Trip {
     pitch: f64,
     /// Effektivwert der Senkrechtbeschleunigung am Bug, in g
     bow: f64,
+    /// Dasselbe im Cockpit, 0,3 Wasserlinienlängen hinter der Mitte (Setzung)
+    cockpit: f64,
     /// mehr als 45° vom Kurs abgekommen
     broach: bool,
 }
@@ -150,14 +152,15 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
     s.state.slow[0] = 2.5;
     let (skip, count) = (6000, 12000);
     let bow = Vec3::new(0.5 * y.boat.hull.lwl, 0.0, 0.0);
-    let mut last = 0.0;
-    let (mut m, mut v) = ([0.0; 2], [0.0; 3]);
+    let cockpit = Vec3::new(-0.3 * y.boat.hull.lwl, 0.0, 0.0);
+    let mut last = [0.0; 2];
+    let (mut m, mut v) = ([0.0; 2], [0.0; 4]);
     let from = |s: &Sim| (s.state.pos.x, s.state.pos.y);
     let (mut origin, mut broach) = ((0.0, 0.0), false);
     for i in 0..skip + count {
         s.step(sea, &wind);
         let (vb, w) = split(&s.state.nu);
-        let up = s.state.q.rotate(vb + w.cross(bow)).z;
+        let up = [bow, cockpit].map(|p| s.state.q.rotate(vb + w.cross(p)).z);
         let e = s.state.q.to_euler();
         if !e.0.is_finite() || e.0.abs() > 80.0 * DEG {
             return None;
@@ -167,12 +170,13 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
             origin = from(&s);
         }
         if i > skip {
-            let a = (up - last) / DT;
             for (x, k) in [(e.0, 0), (e.1, 1)] {
                 m[k] += x / count as f64;
                 v[k] += x * x / count as f64;
             }
-            v[2] += a * a / count as f64;
+            for k in 0..2 {
+                v[2 + k] += ((up[k] - last[k]) / DT).powi(2) / count as f64;
+            }
         }
         last = up;
     }
@@ -183,8 +187,64 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
         roll: sd(0),
         pitch: sd(1),
         bow: v[2].sqrt() / sim_core::units::G,
+        cockpit: v[3].sqrt() / sim_core::units::G,
         broach,
     })
+}
+
+const HS: [f64; 5] = [0.0, 0.5, 1.0, 2.0, 3.0];
+const TP: [f64; 6] = [3.0, 4.0, 5.0, 6.0, 8.0, 11.0];
+/// Woher die Wellen kommen, vom Bug aus, und der Windwinkel dazu. Gegen die Welle ist es ein Kreuzkurs
+const FROM: [(f64, f64); 5] = [(0.0, 45.0), (45.0, 45.0), (90.0, 90.0), (135.0, 135.0), (180.0, 165.0)];
+/// Steiler als Hs / Lp = 0,06 rechnet die lineare Theorie nichts Brauchbares und die See bricht (Setzung).
+/// Höhere Wellen bekommen die Bewegung der höchsten erlaubten, mit der Höhe hochgerechnet
+const STEEP: f64 = 0.06;
+
+/// Bewegung unter Segeln im Seegang für die Komfortskala des Törnplaners, schreibt polars/obrigado_motion.json
+pub fn motion() -> Res<()> {
+    let y = yacht("obrigado")?;
+    let mut jobs = vec![];
+    for hs in &HS[1..] {
+        for tp in TP {
+            for from in FROM {
+                jobs.extend((1..=3).map(|seed| (*hs, tp, from, seed)));
+            }
+        }
+    }
+    // Ein Reff bei 16 kn wie im Bericht: Die Segel dämpfen das Rollen, das Tuch dafür ist typisch
+    let runs = parallel(&jobs, |(hs, tp, (from, twa), seed)| {
+        let most = STEEP * sim_core::units::G * tp * tp / (2.0 * PI);
+        let sails = if *twa > 100.0 { [1.0, 2.0] } else { [0.75, 1.5] };
+        let j = Jonswap { hs: hs.min(most), tp: *tp, gamma: 3.3 };
+        let t = trip(&y, 16.0, *twa, sails, &Waves::sea(&j, from * DEG + PI, 2.0, f64::INFINITY, 32, *seed))?;
+        let k = hs / hs.min(most);
+        Some([k * t.roll, k * t.pitch, k * t.cockpit * sim_core::units::G])
+    });
+    // Mittel der drei Seegänge
+    let cells: Vec<[f64; 3]> = runs
+        .chunks(3)
+        .map(|r| {
+            let ok: Vec<_> = r.iter().flatten().collect();
+            core::array::from_fn(|i| ok.iter().map(|v| v[i]).sum::<f64>() / ok.len() as f64)
+        })
+        .collect();
+    let lost = runs.iter().filter(|r| r.is_none()).count();
+    let list = |i: usize, digits: usize| {
+        let zero = vec!["0".to_string(); TP.len() * FROM.len()];
+        zero.into_iter().chain(cells.iter().map(|c| format!("{:.digits$}", c[i]))).collect::<Vec<_>>().join(",")
+    };
+    fs::write(
+        "polars/obrigado_motion.json",
+        format!(
+            "{{\"boat\":\"Obrigado\",\"source\":\"sailsim motion\",\n\"note\":\"Effektivwerte unter Segeln in JONSWAP-Seegang. Feld [hs][tp][from], from = woher die Wellen kommen, vom Bug aus. roll und pitch in Grad, heave = Senkrechtbeschleunigung im Cockpit in m/s².\",\n\"hs\":{HS:?},\"tp\":{TP:?},\"from\":{:?},\n\"roll\":[{}],\n\"pitch\":[{}],\n\"heave\":[{}]}}\n",
+            FROM.map(|f| f.0),
+            list(0, 1),
+            list(1, 1),
+            list(2, 2)
+        ),
+    )?;
+    println!("{} Fahrten, {lost} gekentert", runs.len());
+    Ok(())
 }
 
 pub fn report(out: Option<&String>) -> Res<()> {
