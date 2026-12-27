@@ -1,6 +1,6 @@
 /** Oberfläche: Regler, Anzeigen, Kräfte. Die Physik läuft in worker.ts. */
 import { BOATS, DEEP, DEG, KNOT, START, steepest, wrap, type Controls, type Flow, type FromWorker, type ToWorker, type Trim } from "./protocol";
-import { closeMotor, fromHash, RANGE, sailName, settings, toHash, type Route } from "./route";
+import { fromHash, RANGE, sailName, settings, toHash, type Route } from "./route";
 import { Scene, type View } from "./scene";
 import PhysicsWorker from "./worker?worker";
 
@@ -230,13 +230,14 @@ const showTrim = () => trims.forEach((s) => s.show(trim[s.key][s.k]));
 const reefRow = el("div", { className: "group", role: "group", ariaLabel: "Groß" });
 let setReef = (_: number | undefined) => {};
 const reefs = (depths: number[]) =>
-  (setReef = choice(reefRow, [["Voll", 0], ...depths.map((_, i): [string, number] => [`${i + 1}. Reff`, i + 1])], controls.reef, (v) => ((controls.reef = v), push())));
+  (setReef = choice(reefRow, [["Geborgen", -1], ["Voll", 0], ...depths.map((_, i): [string, number] => [`${i + 1}. Reff`, i + 1])], controls.reef, (v) => ((controls.reef = v), push())));
 const furl = slider(
   "Fock",
   [0, 1, 0.05],
   (v) => (v >= 1 ? "ganz ausgerollt" : v < 0.1 ? "eingerollt" : `${num(100 * v)} % ausgerollt`),
   (v) => ((controls.jib = v), push()),
 );
+const motor = slider("Motor", [...RANGE.motor, 0.5], (v) => (v ? `hält ${num(v, 1)} kn` : "aus"), (v) => ((controls.motor = v), push()));
 const code0 = el("input", { type: "checkbox", onchange: () => ((controls.code0 = code0.checked), showSails()) });
 const keepRow = el("div", { className: "group", role: "group", ariaLabel: "Fock hinter dem Code 0" });
 const setKeep = choice(keepRow, [["Fock einrollen", false], ["Fock stehen lassen", true]], controls.keepJib, (v) => ((controls.keepJib = v), showSails()));
@@ -245,6 +246,7 @@ const code0Hint = el("p", { className: "hint" });
 /** Welche Regler gerade etwas bewirken */
 function showSails() {
   furl.show(controls.jib);
+  motor.show(controls.motor);
   keepRow.hidden = !controls.code0;
   const jib = !controls.code0 || controls.keepJib;
   furl.root.hidden = !jib;
@@ -309,6 +311,7 @@ const all = [
     el("label", { className: "check" }, code0, "Code 0 setzen"),
     code0Hint,
     keepRow,
+    motor.root,
   ),
   group("Trimm", el("label", { className: "check" }, assist, "Trimmhilfe"), el("p", { className: "hint" }, "Rechnet mit vollen Segeln. Gerefft bitte von Hand nachtrimmen."), ...trims.map((t) => t.root)),
   group(
@@ -367,7 +370,7 @@ function legCard(r: Route) {
     cells[2].textContent = l.sail === "motor" ? "–" : `${num(l.heel)}°`;
     hint.textContent = [
       "Wind, Wellen und Strom aus der Mitte des Abschnitts. Der Plan kommt aus der Polare bei mittlerem Wind.",
-      l.sail === "motor" ? `Geplant ist Motor, den kennt SailSim nicht. Zu sehen ist das Boot unter vollen Segeln${closeMotor(l) ? ", abgefallen auf 45° zum Wind" : ""}.` : "",
+      l.sail === "motor" ? "Ohne Segel: Der Motor hält die geplante Fahrt. Ob eure Maschine das bei Wind und Welle schafft, sagt SailSim nicht." : "",
       l.hs >= 0.3 && l.sail !== "motor" ? "In Wellen bremst SailSim weniger als die Polare, ist also eher zu schnell." : "",
     ].filter(Boolean).join(" ");
     tws.show(controls.tws);

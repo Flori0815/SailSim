@@ -395,6 +395,19 @@ Rollwerte stark, bei 2 m, 4 s und 45° etwa 18° gegen 12 und 10° bei den Nachb
 dem Ruder (nicht einzeln geprüft). Für die Skala macht das nichts aus, dort gilt ohnehin die Stufe vor dem No-Go. Die
 Bewegungen sind gegen Capytaine geprüft (M7), nicht gegen Messungen an Bord.
 
+## Fahrt unter Maschine
+
+Für Motorabschnitte des Törnplaners wirkt ein Schub in Fahrtrichtung; ein Regler gibt so viel Gas, dass die geplante
+Fahrt durchs Wasser steht. Ohne Segel bleiben Rumpfwiderstand und Windwiderstand des Rumpfs. Die Obrigado braucht so für
+5,5 kn bei 10 kn Wind rund 560 bis 750 N Schub, je nach Windrichtung und bis 0,5 m Welle.
+
+**Setzungen:** Schub höchstens 2800 N (20 kW, 40 % Wirkungsgrad), Reglerwerte, Angriffspunkt im Bootsnullpunkt wie bei
+den Widerständen. Die 2800 N sind keine Angabe zur eingebauten Maschine.
+
+**Fehlt:** Windwiderstand von Mast, Rigg und aufgerolltem Tuch, Propellerstrahl am Ruder, Radeffekt, Kennlinie von
+Maschine und Propeller. Der nötige Schub ist gegenan also eher zu klein, und ob die echte Maschine die Fahrt hält, sagt
+das Modell nicht. Polaren und Segelbetrieb sind unverändert.
+
 ## Anzeige
 
 Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen

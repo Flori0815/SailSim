@@ -274,9 +274,11 @@ async function route() {
   assert.equal(await value("Großschot"), "0", "Ohne Groß liegt der Baum in der Mitte");
   await t.shot("nur-fock");
   await t.click("Nächster ›");
-  assert.match(await card.innerText(), /Abschnitt 3 von 3[^]*Motor, den kennt SailSim nicht[^]*45°/);
+  assert.match(await card.innerText(), /Abschnitt 3 von 3[^]*· Motor[^]*Der Motor hält die geplante Fahrt/);
   assert.match(t.page.url(), /i=2&route=/);
-  await t.until("abgefallen", async () => Math.abs((await t.gauge("twa")) - 45) < 3);
+  await t.until("Motorfahrt gegenan", async () => Math.abs((await t.gauge("twa")) - 10) < 3 && Math.abs((await t.gauge("speed")) - 5.5) < 0.2 && Math.abs(await t.gauge("heel")) < 2);
+  assert.deepEqual([await value("Fock"), await value("Motor")], ["0", "5.5"]);
+  await t.shot("motor");
   assert.deepEqual(t.errors, []);
   await t.close();
   // Jede Segelstellung des Planers kommt an, auch mit Unterstrich im Namen

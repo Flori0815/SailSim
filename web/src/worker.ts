@@ -70,6 +70,7 @@ function steer(s: WasmSim, c: Controls) {
   s.set_controls(1, 2, c.course * DEG);
   const code0 = c.code0 && s.code0().length > 0;
   s.set_sails(c.reef < 0 ? 0 : c.reef ? (s.reefs()[c.reef - 1] ?? 1) : 1, code0 && !c.keepJib ? 0 : c.jib, code0 ? 1 : 0);
+  s.set_motor(c.motor * KNOT);
   if (c.helm === "auto") s.helm_course();
   else s.helm_rudder(c.rudder * DEG);
   // Ist das Groß geborgen, liegt der Baum dichtgeholt in der Mitte; gehalst wird nach der Fock

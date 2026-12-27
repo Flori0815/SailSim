@@ -53,3 +53,41 @@ fn drag_enters_the_balance() {
     close("quadratisch", g.propulsion, 4.0 * f.propulsion, 1e-12, 0.0);
     close("Summe", f.drag() - bare.drag(), f.propulsion, 1e-9, 0.0);
 }
+
+/// Schub der Maschine: genau die Kraft nach vorn, sonst ändert sich nichts
+#[test]
+fn thrust_pushes_ahead() {
+    use sim_core::env::{FlatWater, LogWind};
+    use sim_core::sim::*;
+    let mut s = Sim::new(yacht(), SimState::at_rest(), DEFAULT_DT);
+    s.state.nu[0] = 2.0;
+    let wind = LogWind::from_twa(0.0, 0.0);
+    let load = |s: &Sim| s.output(&FlatWater, &wind).loads[Component::Propulsion as usize];
+    let off = load(&s);
+    s.controls.thrust = 1000.0;
+    let on = load(&s);
+    close("Schub", on[0] - off[0], 1000.0, 1e-12, 0.0);
+    assert_eq!(on[1..], off[1..]);
+}
+
+/// Ohne Segel wirkt nur noch der Wind auf den Rumpf, und der wie mit Segeln
+#[test]
+fn bare_poles() {
+    use sim_core::aero::strips::SailSet;
+    use sim_core::env::{FlatWater, LogWind};
+    use sim_core::sim::*;
+    let bare = SailSet { main: 0.0, jib: 0.0, ..Default::default() };
+    let y = yacht();
+    let at = |set| y.aero.forces(&y.aero.plan(set), (5.0, 4.0), (4.0, 3.0), 1.0);
+    let (a, b) = (at(bare), at(SailSet::default()));
+    assert_eq!([a.sail_drive, a.sail_heel], [0.0; 2]);
+    assert_eq!([a.windage_drive, a.windage_heel, a.awa], [b.windage_drive, b.windage_heel, b.awa]);
+    let mut s = Sim::new(with_sails(yacht_strips(false)), SimState::at_rest(), DEFAULT_DT);
+    (s.controls.reef, s.controls.furl) = (0.0, 0.0);
+    s.state.nu[0] = 2.0;
+    let wind = LogWind::from_twa(5.0, 1.0);
+    (0..200).for_each(|_| s.step(&FlatWater, &wind));
+    let o = s.output(&FlatWater, &wind);
+    assert!(o.loads.iter().flatten().all(|v| v.is_finite()));
+    assert_eq!([o.loads[Component::Main as usize], o.loads[Component::Jib as usize]], [[0.0; 6]; 2]);
+}

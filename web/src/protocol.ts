@@ -14,13 +14,15 @@ export interface Controls {
   twist: Triple;
   /** Prozent der Sehne */
   camber: Triple;
-  /** Bindereff im Groß: 0 = voll, sonst Nummer des Reffs, −1 = geborgen (nur per Link) */
+  /** Bindereff im Groß: 0 = voll, sonst Nummer des Reffs, −1 = geborgen (per Link oder unter Maschine) */
   reef: number;
   /** Fock ausgerollt, 0…1 */
   jib: number;
   code0: boolean;
   /** Fock bleibt hinter dem Code 0 stehen */
   keepJib: boolean;
+  /** Maschine: Fahrt durchs Wasser, die sie hält, kn; 0 = aus */
+  motor: number;
   tws: number;
   /** Richtung, aus der der Wind kommt; beides über Grund */
   twd: number;
@@ -55,6 +57,7 @@ export const START: Controls = {
   jib: 1,
   code0: false,
   keepJib: false,
+  motor: 0,
   tws: 10,
   twd: 0,
   hs: 0,

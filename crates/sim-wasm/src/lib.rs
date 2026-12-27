@@ -20,6 +20,11 @@ const RAMP: f64 = 0.2;
 const TIDE: f64 = 0.05;
 /// Reffen und Rollen: Anteil je Sekunde. Schneller als an Bord, damit man nicht wartet (Setzung)
 const REEFING: [f64; 3] = [0.04, 0.2, 0.2];
+/// Gashebel: N je m/s fehlender Fahrt und N je m fehlendem Weg. Setzung, damit das Boot (rund 8 t)
+/// die Fahrt in etwa einer halben Minute ohne Überschwingen erreicht
+const THROTTLE: [f64; 2] = [1500.0, 150.0];
+/// Größter Schub in N. Setzung, keine Angabe zur Maschine: 20 kW, 40 % Wirkungsgrad, bei 5,5 kn
+const MAX_THRUST: f64 = 2800.0;
 
 #[derive(Clone, Copy, PartialEq)]
 struct SeaState {
@@ -50,6 +55,10 @@ pub struct WasmSim {
     sea_state: [SeaState; 2],
     /// gewünscht: Groß, Fock, Code 0
     set: [f64; 3],
+    /// Fahrt durchs Wasser unter Maschine, m/s; 0 = aus
+    motor: f64,
+    /// Gas, das der Regler für die Fahrt schon gefunden hat, N
+    throttle: f64,
 }
 
 #[wasm_bindgen]
@@ -89,6 +98,8 @@ impl WasmSim {
             sea: Waves::new(f64::INFINITY),
             sea_state: [SeaState::CALM; 2],
             set: [1.0, 1.0, 0.0],
+            motor: 0.0,
+            throttle: 0.0,
         })
     }
 
@@ -189,6 +200,21 @@ impl WasmSim {
         vec![c.reef, c.furl, c.code0]
     }
 
+    /// Maschine: hält diese Fahrt durchs Wasser in m/s, soweit der Schub reicht; 0 = aus
+    pub fn set_motor(&mut self, speed: f64) {
+        self.motor = speed.max(0.0);
+    }
+
+    fn run_motor(&mut self, seconds: f64) {
+        let gap = self.motor - self.sim.state.nu[0];
+        if self.motor > 0.0 {
+            self.throttle = (self.throttle + THROTTLE[1] * gap * seconds).clamp(0.0, MAX_THRUST);
+            self.sim.controls.thrust = (self.throttle + THROTTLE[0] * gap).clamp(0.0, MAX_THRUST);
+        } else {
+            (self.throttle, self.sim.controls.thrust) = (0.0, 0.0);
+        }
+    }
+
     /// Ohne Überblenden: das Ziel gilt sofort
     pub fn skip_reefing(&mut self) {
         self.blend_sails(f64::INFINITY);
@@ -226,6 +252,7 @@ impl WasmSim {
         s.slow[0] = speed;
         self.sim.state = s;
         self.sim.time = 0.0;
+        self.throttle = 0.0;
         self.blend_current(f64::INFINITY);
         self.drift = Vec3::ZERO;
         self.sim.controls.course = course;
@@ -285,6 +312,7 @@ impl WasmSim {
         self.blend_current(n as f64 * self.sim.dt);
         self.blend_sea(n as f64 * self.sim.dt);
         self.blend_sails(n as f64 * self.sim.dt);
+        self.run_motor(n as f64 * self.sim.dt);
         for _ in 0..n {
             if self.sea.waves.is_empty() {
                 self.sim.step(&FlatWater, &self.wind);
@@ -347,6 +375,41 @@ mod tests {
         s.reset(0.0, 2.5);
         assert!(s.waves().is_empty(), "noch {} Wellen", s.waves().len() / 5);
         s.step(100);
+    }
+
+    /// Motorfahrt ohne Segel: hält Fahrt und Kurs auch genau gegenan und im Seegang
+    #[test]
+    fn under_engine() {
+        let at = |f: &str| WasmSim::fields().iter().position(|g| g == f).unwrap();
+        for (wind, hs) in [(0.0, 0.0), (0.17, 0.5), (1.57, 0.5), (3.0, 0.0)] {
+            let mut s = sim();
+            s.set_wind(5.0, wind);
+            s.set_sea(hs, 3.5, wind + std::f64::consts::PI, f64::INFINITY);
+            s.set_sails(0.0, 0.0, 0.0);
+            s.set_motor(2.83);
+            s.skip_blend();
+            s.skip_reefing();
+            s.reset(0.0, 2.5);
+            s.set_controls(1.0, 2.0, 0.0);
+            let (mut speed, mut heel) = (0.0, 0.0);
+            for i in 0..1200 {
+                s.step(5);
+                if i >= 800 {
+                    let v = s.snapshot();
+                    speed += v[at("speed")] / 400.0;
+                    heel += v[at("heel")] / 400.0;
+                }
+            }
+            let v = s.snapshot();
+            let yaw = 2.0 * (v[at("qw")] * v[at("qz")] + v[at("qx")] * v[at("qy")]);
+            println!(
+                "Wind {wind}, Welle {hs}: {speed:.2} m/s, Lage {heel:.3} rad, Gier {yaw:.3}, Schub {:.0} N",
+                s.throttle
+            );
+            assert!((speed - 2.83).abs() < 0.05, "Wind {wind}: {speed} m/s");
+            assert!(heel.abs() < 0.09 && yaw.abs() < 0.15, "Wind {wind}: Lage {heel}, Gier {yaw}");
+            assert!(s.throttle < MAX_THRUST);
+        }
     }
 
     /// Nur Fock, das Groß ist geborgen

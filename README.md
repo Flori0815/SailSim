@@ -53,6 +53,7 @@ und die Tabellen unter `/sailsim/orc/`, damit sie auf See ohne Internet läuft.
 
 Der Törnplaner verlinkt jeden Abschnitt einer Route hierher (`?boot=obrigado#titel=…&i=0&route=…`, Aufbau in
 `web/src/route.ts`): Wind, Wellen, Strom und Segel aus dem Plan, daneben Fahrt und Krängung aus Plan und Simulation.
+Ist Motor geplant, sind die Segel geborgen und ein Schub hält die geplante Fahrt.
 Alles hinter der Raute bleibt im Browser.
 
 Referenzwerte neu erzeugen:

@@ -451,14 +451,18 @@ impl Sails {
     }
 }
 
-/// Flächengewichtetes Mittel der ungestörten Anströmung
+/// Flächengewichtetes Mittel der ungestörten Anströmung, ohne Fläche die in halber Höhe
 fn mean_flow(strips: &[Strip], flow: &impl Fn(Vec3) -> Vec3) -> Vec3 {
     let (mut sum, mut area) = (Vec3::ZERO, 0.0);
     for s in strips {
         sum += flow(Vec3::new(s.luff, 0.0, -s.height)) * (s.chord * s.dz);
         area += s.chord * s.dz;
     }
-    sum * (1.0 / area)
+    if area > 0.0 {
+        sum * (1.0 / area)
+    } else {
+        flow(on_chord(&strips[PER_SAIL / 2], 0.0, 0.0))
+    }
 }
 
 /// Richtung und Betrag der Anströmung eines Segels

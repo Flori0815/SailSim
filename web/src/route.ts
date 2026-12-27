@@ -3,7 +3,7 @@
  *   ?boot=obrigado#titel=Kiel → Marstal&i=0&route=<Abschnitt>_<Abschnitt>…
  * Je Abschnitt 15 Werte mit Komma, Reihenfolge wie in `Leg`. Der Link kommt von außen, darum wird alles geprüft.
  */
-import { clamp, DEG, wrap, type Controls } from "./protocol";
+import { clamp, DEG, type Controls } from "./protocol";
 
 /** Segelstellungen des Planers, siehe polars/README.md */
 const SAILS: Record<string, [name: string, reef: number, jib: number, code0: boolean]> = {
@@ -15,7 +15,7 @@ const SAILS: Record<string, [name: string, reef: number, jib: number, code0: boo
   reff2_fock40: ["2. Reff, Fock 40 %", 2, 0.4, false],
   code0: ["Groß voll, Code 0", 0, 1, true],
   fock: ["Nur Fock", -1, 1, false],
-  motor: ["Motor", 0, 1, false],
+  motor: ["Motor", -1, 0, false],
 };
 
 export interface Leg {
@@ -66,9 +66,7 @@ export const toHash = (r: Route) => `#${new URLSearchParams({ titel: r.title, i:
 export const sailName = (l: Leg) => SAILS[l.sail][0];
 
 /** Wo die Regler enden, dazu die Polare des Planers */
-export const RANGE = { tws: [2, 35], hs: [0, 4], tp: [2, 11], drift: [0, 4] } as const;
-/** Höher segelt die Obrigado nicht sinnvoll (Setzung); betrifft nur Abschnitte unter Motor */
-const CLOSE = 45;
+export const RANGE = { tws: [2, 35], hs: [0, 4], tp: [2, 11], drift: [0, 4], motor: [0, 8] } as const;
 const compass = (a: number) => ((Math.round(a) % 360) + 360) % 360;
 
 /** Regler für einen Abschnitt, `gust`: in der Böe statt im Mittelwind */
@@ -81,12 +79,10 @@ export function settings(l: Leg, gust: boolean): Partial<Controls> {
     const part = k ? Math.sin : Math.cos;
     return mean * part(l.twd * DEG) + drift * part(l.set * DEG);
   });
-  const twa = closeMotor(l) ? CLOSE * (l.twa < 0 ? -1 : 1) : l.twa;
   const [, reef, jib, code0] = SAILS[l.sail];
   return {
-    ...{ helm: "auto", assist: true, reef, jib, code0, keepJib: false, tws, twd: compass(l.twd) },
-    ...{ course: compass(Math.atan2(wind[1], wind[0]) / DEG - twa) },
+    ...{ helm: "auto", assist: true, reef, jib, code0, keepJib: false, motor: l.sail === "motor" ? within("motor", l.stw) : 0, tws, twd: compass(l.twd) },
+    ...{ course: compass(Math.atan2(wind[1], wind[0]) / DEG - l.twa) },
     ...{ hs: within("hs", l.hs), tp: within("tp", l.tp), sea: compass(l.sea), drift, set: compass(l.set) },
   };
 }
-export const closeMotor = (l: Leg) => l.sail === "motor" && Math.abs(wrap(l.twa)) < CLOSE;

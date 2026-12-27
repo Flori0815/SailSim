@@ -387,6 +387,8 @@ pub struct Controls {
     pub trim: SailTrim,
     /// Sollkurs der Bahn durchs Wasser, rad
     pub course: f64,
+    /// Schub der Maschine nach vorn, N; greift wie die Widerstände vereinfacht in O an
+    pub thrust: f64,
 }
 
 impl Controls {
@@ -407,6 +409,7 @@ impl Default for Controls {
             code0: 0.0,
             trim: SailTrim::default(),
             course: 0.0,
+            thrust: 0.0,
         }
     }
 }
@@ -712,6 +715,7 @@ impl Sim {
             let x = if z > 0.0 { sail_x } else { 0.0 };
             loads[c as usize] = join(force, Vec3::new(lee * mx, -z * force.x, x * force.y));
         }
+        loads[Component::Propulsion as usize][0] += self.controls.thrust;
         loads[Component::Munk as usize] = join(Vec3::ZERO, hull_munk);
         let mut gamma_rate = [0.0; N_STRIPS];
         if let Some(st) = &y.strips {

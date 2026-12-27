@@ -156,7 +156,11 @@ impl Aero {
             height: (p + m.boom_above_deck).max(head),
             flying,
             hbi: j.hbi,
-            z_sails: j.hbi + (main_area * main_vce + jib_area * jib_vce) / (main_area + jib_area),
+            z_sails: if main_area + jib_area > 0.0 {
+                j.hbi + (main_area * main_vce + jib_area * jib_vce) / (main_area + jib_area)
+            } else {
+                j.hbi + main_vce
+            },
             z_hull: 0.5 * freeboard,
         }
     }
@@ -179,6 +183,19 @@ impl Aero {
         let (sa, ca) = (sin(awa), cos(awa));
         let awa_deg = awa / DEG;
 
+        // Windwiderstand des Rumpfs, _get_Rw / _get_Aref
+        let h = &self.boat.hull;
+        let d = 0.5 * (1.0 - cos(2.0 * awa));
+        let a_ref = 2.0 * plan.z_hull * ((1.0 - d) * h.boa + d * h.loa);
+        let windage = 0.5 * RHO_AIR * aws_hull * aws_hull * a_ref * 0.816;
+
+        let area = plan.main_area + plan.jib_area;
+        if area <= 0.0 {
+            // ohne Segel bleibt der Rumpf; Mast und Rigg zählt die Referenz nicht einzeln
+            let (windage_drive, windage_heel) = (-windage * ca, windage * sa);
+            return AeroForces { awa, aws, windage_drive, windage_heel, z_ce: plan.z_sails, ..Default::default() };
+        }
+
         // _get_coeffs; der Blanketing-Faktor bk ist für Groß und Fock 1
         let (cl_m, cd_m) = self.main.eval(awa_deg);
         let flying = self.flying.as_ref().filter(|_| plan.flying.is_some());
@@ -190,7 +207,6 @@ impl Aero {
             }
             None => self.jib.eval(awa_deg),
         };
-        let area = plan.main_area + plan.jib_area;
         let cl = (cl_m * plan.main_area + cl_j * plan.jib_area) / area;
         let cd0 = (cd_m * plan.main_area + cd_j * plan.jib_area) / area;
         let kpp = cl_m * cl_m * plan.main_area * self.main.kp + cl_j * cl_j * plan.jib_area * self.jib.kp;
@@ -206,12 +222,6 @@ impl Aero {
 
         let q = 0.5 * RHO_AIR * aws * aws * area;
         let (lift, drag) = (q * flat * cl, q * cd);
-
-        // Windwiderstand des Rumpfs, _get_Rw / _get_Aref
-        let h = &self.boat.hull;
-        let d = 0.5 * (1.0 - cos(2.0 * awa));
-        let a_ref = 2.0 * plan.z_hull * ((1.0 - d) * h.boa + d * h.loa);
-        let windage = 0.5 * RHO_AIR * aws_hull * aws_hull * a_ref * 0.816;
 
         // Druckpunkt mit Twist, _vce (ORC 2026, Gl. 5.39 und 5.40)
         let r = |a: f64, b: f64| (a * a + b * b).sqrt();
