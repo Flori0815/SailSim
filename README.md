@@ -7,7 +7,7 @@ läuft, das GZ-Kriterium ist aber noch nicht erfüllt, siehe docs/validierung.md
 das Kriterium. **M4** (Segelstreifen, Trimmoptimierer, Halse) passt hart am Wind, ist raumschots
 aber bis 26 % zu schnell. **M5** (Oberfläche im Browser) läuft.
 **M6** (Obrigado, Dehler 37 mit Flügelkiel): 13 von 14 Punkten der Testpolare erfüllt, Propeller, Welle und Bugstrahltunnel eingerechnet, Polare mit Fehlerband für Routing in `polars/`.
-**M7** (Seegang): Bewegungen treffen Capytaine auf 2 %. Der Zusatzwiderstand ist höchstens etwa halb so groß wie nach Gerritsma und Beukelman.
+**M7** (Seegang): Bewegungen treffen Capytaine auf 2 %. Der Zusatzwiderstand liegt mit eigenen Wellen am Rumpf zwischen zwei im Schlepptank gemessenen Yachten.
 **Polaren für Routing**: Fahrt der Obrigado für acht Segelgarderoben über Wind und Seegang, als JSON, SQLite und CSV, siehe [polars/README.md](polars/README.md).
 Dazu Strömung, Bindereffs im Groß, Rollfock und für die Obrigado ein Code 0 (nicht validiert, siehe `docs/validierung.md`).
 
@@ -69,6 +69,7 @@ Strahlung und Beugung neu rechnen (nur nach Änderungen an der Rumpfform, je Boo
 pip install capytaine==3.1.0 scipy
 python tools/seakeeping.py yd41 obrigado
 python tools/seakeeping.py --high obrigado                   # Dämpfung für kurze Wellen
+python tools/seakeeping.py --waterline obrigado              # Höhe der eigenen Wellen am Rumpf (3 min)
 cargo run --release -p sim-cli -- wave-drag                  # Zusatzwiderstand für die Polaren (6 min)
 ```
 

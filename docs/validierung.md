@@ -261,24 +261,61 @@ Zahlen in [m7_bericht.md](m7_bericht.md).
 Bewegungen gegen Capytaine auf 2 % des Höchstwerts, beschränkte Energie im unregelmäßigen Seegang, halber Zeitschritt
 ohne Änderung, WASM bitgleich mit nativ.
 
-**Nicht erfüllt: Zusatzwiderstand.** Die mittlere Bremskraft ist im besten Fall halb so groß wie nach Gerritsma und
-Beukelman, in kurzen und in langen Wellen noch kleiner. Kraftbilanz bei 12 m Welle, 0,1 m Amplitude, 5 kn:
+### Zusatzwiderstand: eigene Wellen an der Wasserlinie
 
-| Druckintegration | Strahlung | Beugung | Summe | Energiebilanz |
-|--:|--:|--:|--:|--:|
-| 296 N | −80 N | −75 N | 141 N | 299 N |
+Der Zusatzwiderstand ist eine Kraft zweiter Ordnung. Bis Dezember 2026 enthielt der Kern davon nur den Druck der
+ankommenden Welle am bewegten Rumpf und die Drehung der linearen Kräfte. Er erreichte 40 bis 60 % der Messwerte. Es
+fehlte das Wasser, das der Rumpf selbst aufwirft: Strahlung und Beugung heben und senken die Wasserlinie, und auf dieser
+Fläche steht Druck. Nach Choi (TU Delft 2018) ist das der größte Anteil, vor allem am Bug; nach Hengelmolen und Wellens (2022)
+folgt der Zusatzwiderstand eines Schiffs dem Quadrat der relativen Wasserhöhe am Bug.
 
-Der Zusatzwiderstand ist eine Kraft zweiter Ordnung. Das Modell enthält davon nur zwei Teile: den Druck der ungestörten
-Welle am bewegten Rumpf und die Drehung der linearen Kräfte mit dem Boot. Es fehlt der Druck der vom Boot selbst
-erzeugten Wellen an der wechselnden Benetzung; den kennt lineare Theorie nicht als Kraft im Zeitbereich. In Wellen unter
-8 m bleibt deshalb fast nichts übrig (Deutung, nicht nachgerechnet). Der Vergleichswert ist selbst eine Näherung, und seine Dämpfung stammt aus
-derselben Rechnung ohne Fahrt; er ist keine Messung.
+**Ansatz** (`Seakeeping::waterline`): an 20 Abschnitten der Wasserlinie ist ζ die Wasserhöhe über der Konstruktionslinie,
+ζ₀ dieselbe nur mit der ankommenden Welle. Zusätzliche Kraft je Meter: −½ρg (ζ² − ζ₀²) n. Über Deck und unter dem Kiel
+wächst sie nur noch linear. Die Höhe der eigenen Wellen folgt aus dem Potential φ von Capytaine mit
+ζ = −(∂φ/∂t − U ∂φ/∂x)/g, das Feld bei der Begegnungsfrequenz und sonst wie ohne Fahrt (Salvesen, Tuck und Faltinsen
+1970). Die abgestrahlten Wellen nutzen dieselben Pole wie die Kräfte; größter Fehler dabei über 1 1/s: 4 %, beim Fahrtterm 16 %.
 
-Geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche statt zur Bootsachse wirken zu lassen. Das
-ergibt 108 N statt 299 N, ist also keine Verbesserung.
+Dazu eine Berichtigung: Der Kern rechnet die Zusatzmasse nach Kirchhoff. In unbegrenztem Wasser hebt der Term m_z q w die
+Längskraft der mitdrehenden Zusatzmasse im Mittel genau auf. An der Oberfläche müssten das zwei Druckterme leisten
+(Geschwindigkeitsquadrat, eigener Druck am verschobenen Rumpf). Nachgerechnet sind sie zusammen klein: höchstens 0,03 in der
+Einheit der Tabelle unten. Deshalb entfällt der Term, und die beiden Druckterme bleiben weg.
 
-**Folge:** Der Fahrtverlust im Seegang ist zu klein. Am Wind sind es 1 bis 5 %, bei 10 kn Wind und 1,5 m Welle wird das
-Boot sogar 4 % schneller. Für Törnplanung gelten deshalb weiter nur die Glattwasser-Polaren.
+**Probe im Stand** (`own_waves.rs`): Kraft je Amplitude² gegen die im Fernfeld gestreute Energie, eine unabhängige Rechnung.
+
+| Wellenlänge m | Kern N/m² | Fernfeld N/m² |
+|--:|--:|--:|
+| 5,4 | 9068 | 5878 |
+| 8,0 | 10672 | 11581 |
+| 10,5 | 7560 | 10035 |
+| 13,1 | 2385 | 3720 |
+| 18,5 | 220 | 423 |
+
+**Gegen Messungen.** Bordogna (TU Delft 2013) schleppte zwei Rümpfe der Delfter Reihe gegen Wellen. R/(ρ g L a²) bei Froude-Zahl
+0,325 (5,9 kn), Werte vom Diagramm abgelesen, nicht zum Anpassen benutzt:
+
+| Wellenlänge/LWL | Tank, breit | Tank, schmal | vorher | jetzt | Energiebilanz |
+|--:|--:|--:|--:|--:|--:|
+| 1,17 | 0,27 | 0,16 | 0,11 | 0,26 | 0,25 |
+| 1,32 | 0,33 | 0,23 | 0,15 | 0,29 | 0,32 |
+| 1,46 | 0,33 | 0,26 | 0,16 | 0,27 | 0,34 |
+| 1,75 | 0,20 | 0,17 | 0,12 | 0,18 | 0,27 |
+| 2,05 | 0,12 | 0,07 | 0,07 | 0,10 | 0,19 |
+
+Die Obrigado liegt in der Breite zwischen beiden Rümpfen, näher am breiten. Sie ist keiner davon, der Vergleich zeigt also
+Größe und Verlauf. Er reicht nur bis 0,13 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel.
+
+**Folge:** Am Wind bei 16 kn kosten Wellen jetzt 5 bis 13 % Fahrt statt 1 bis 3 %, bei 10 kn 19 bis 37 %. Schneller
+wird das Boot gegenan nicht mehr. Bei 10 kn streuen die drei Seegänge stark (±0,8 kn): Das Boot steht dort zeitweise fast.
+
+**Offen:**
+
+- Tiefes Eintauchen: Strahlung und Beugung bleiben linear, unabhängig von Eintauchtiefe und Ausfall der Spanten. In steilen
+  Wellen stampft das Modell deshalb zu stark.
+- Die linearen Kräfte selbst sind weiter ohne Fahrt gerechnet, nur die Wasserhöhe kennt sie.
+- Die stehende Bugwelle in glattem Wasser fehlt in ζ, ebenso Brecher und Gischt.
+- In sehr langen Wellen (30 m) ist die Kraft klein und leicht negativ (−6 N bei 0,1 m).
+
+Früher geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche statt zur Bootsachse wirken zu lassen.
 
 ### Annahmen in M7
 
@@ -362,11 +399,11 @@ bis etwa 9 1/s. Den letzten Wert festzuhalten überschätzte die Dämpfung dort 
 
 | Quelle | Fahrt gegen glattes Wasser |
 |---|--:|
-| Zeitsimulation M7 | −3 % |
+| Zeitsimulation M7 | −13 % |
 | Polare, `waveDrag` 0,5 | −9 % |
 | Polare, `waveDrag` 1 (Standard) | −20 % |
 
-Die Zeitsimulation gibt höchstens etwa die Hälfte der Energiebilanz, siehe M7. Nicht enthalten sind Reflexion an kurzen
+Die Zeitsimulation rechnet seit Dezember 2026 mit eigenen Wellen am Rumpf, siehe M7. In der Tabelle fehlen Reflexion an kurzen
 Wellen, Verlust an Segelkraft durch Stampfen und Schläge. Der Ansatz wächst mit Hs² und überschätzt steile Wellen.
 Entscheiden kann das nur ein Logbuch mit Seegang. Kalibriert ist nichts.
 

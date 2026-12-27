@@ -31,6 +31,7 @@ sailsim report-m7 [datei.md]                   Seegang: Bewegungen, Zusatzwiders
 sailsim wave-drag                              Zusatzwiderstand der Obrigado je Fahrt, Winkel und Wellenlänge
 sailsim polars                                 Polaren für Routing, schreibt polars/ (vorher scripts/fetch_orc_flying.sh)
 sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
+sailsim tow                                    nur die Schleppversuche aus report-m7
 sailsim motion                                 Rollen und Beschleunigung im Seegang, schreibt polars/obrigado_motion.json
 sailsim report-m6 [datei.md]                   Dehler 37 gegen Testpolare, Obrigado mit Fehlerband, schreibt polars/
 sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
@@ -560,6 +561,7 @@ fn main() -> Res<()> {
         Some("report-m3") => report_m3(args.get(1))?,
         Some("mesh") => mesh(args.get(1).ok_or("Name des Boots fehlt")?)?,
         Some("report-m7") => m7::report(args.get(1))?,
+        Some("tow") => println!("{}", m7::towing(&m7::yacht("obrigado")?)?),
         Some("motion") => m7::motion()?,
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,

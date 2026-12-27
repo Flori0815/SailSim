@@ -1,0 +1,7 @@
+# Erzeugt mit tools/seakeeping.py --drift obrigado. Wellen von vorn, ohne Fahrt; Kraft gegen das Boot je Amplitude², N/m².
+length_m,force
+5.4,5877.9
+8.0,11581
+10.53,10035
+13.14,3720.2
+18.45,423.01

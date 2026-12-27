@@ -4,8 +4,9 @@
 //! Capytaine rechnet ohne Fahrt. Als einfache Fahrtkorrektur wirken die Geschwindigkeiten
 //! im Körpersystem (Anstellwinkel durch Stampfen zählt also als Tauchen) und das
 //! Munk-Moment der Tauchbewegung, siehe `sim.rs`.
+use crate::env::WaterSurface;
 use crate::math::*;
-use crate::units::{DEG, G};
+use crate::units::{DEG, G, RHO_WATER};
 use crate::waves::Wave;
 use libm::{cos, sin};
 
@@ -22,6 +23,70 @@ struct Pole {
     c: [Mat6; 2],
 }
 
+/// Abschnitt der Wasserlinie mit der Höhe der eigenen Wellen des Boots
+#[derive(Clone, Debug)]
+struct Station {
+    /// Punkt auf der Konstruktionswasserlinie
+    r: Vec3,
+    /// Äußere Normale mal Länge, waagerecht auf eins bezogen: Fläche je Meter Höhe
+    n: Vec3,
+    freeboard: f64,
+    draft: f64,
+    /// Wasserhöhe je Pol aus der Bewegung, wie `Pole::c`; dann dasselbe je m/s Fahrt
+    radiated: [[[Vec6; 2]; N_POLES]; 2],
+    /// [ω][Richtung][Fahrt] = (Re, Im) der gebeugten Welle je Meter Amplitude, Phase gegen
+    /// die ankommende Welle am selben Ort
+    diffracted: Vec<Vec<Vec<[f64; 2]>>>,
+}
+
+/// Wasser an einem Abschnitt der Wasserlinie: ankommende Welle und gebeugte Welle, m
+pub type Level = (f64, f64);
+
+/// ∫ des Drucks über die Höhe, geteilt durch ρg, für Wasser bis `z` über der
+/// Konstruktionswasserlinie; der lineare Anteil unter ihr ist abgezogen. ½ z², solange das
+/// Wasser zwischen Deck und Unterkante des Rumpfs steht, darüber hinaus nur noch linear.
+fn head(z: f64, freeboard: f64, draft: f64) -> f64 {
+    let limit = if z > 0.0 { freeboard } else { draft };
+    let z = z.abs();
+    if z < limit {
+        0.5 * z * z
+    } else {
+        limit * (z - 0.5 * limit)
+    }
+}
+
+/// Stützstelle (rechts) und Anteil
+fn locate(v: &[f64], x: f64) -> (usize, f64) {
+    let i = v.partition_point(|a| *a < x).clamp(1, v.len() - 1);
+    (i, ((x - v[i - 1]) / (v[i] - v[i - 1])).clamp(0.0, 1.0))
+}
+
+/// Eine Elementarwelle, eingeordnet in eine Tabelle der Beugung
+struct Term {
+    /// Stützstellen (rechts) und Anteile für ω und Richtung
+    i: usize,
+    a: f64,
+    j: usize,
+    b: f64,
+    /// Phase an O und Amplitude
+    theta: f64,
+    size: f64,
+    /// Wellenzahl längs und quer zum Boot
+    kx: f64,
+    ky: f64,
+    /// Welle von der anderen Seite: gespiegelt gerechnet
+    mirrored: bool,
+}
+
+impl Term {
+    fn mix(&self, theta: f64, g: impl Fn(usize, usize) -> [f64; 2]) -> f64 {
+        let (i, j, a, b) = (self.i, self.j, self.a, self.b);
+        let (p, q, r, s) = (g(i - 1, j - 1), g(i - 1, j), g(i, j - 1), g(i, j));
+        let v = |k: usize| (1.0 - a) * ((1.0 - b) * p[k] + b * q[k]) + a * ((1.0 - b) * r[k] + b * s[k]);
+        (v(0) * cos(theta) - v(1) * sin(theta)) * self.size
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Seakeeping {
     /// Zusatzmasse des Rumpfs bei unendlicher Frequenz
@@ -31,12 +96,23 @@ pub struct Seakeeping {
     omega: Vec<f64>,
     /// [ω][Richtung][Freiheitsgrad] = (Re, Im) je Meter Amplitude
     force: Vec<Vec<[[f64; 2]; 6]>>,
+    /// Erst Steuerbord, dann in gleicher Folge Backbord; leer ohne Daten
+    stations: Vec<Station>,
+    /// Stützstellen von `Station::diffracted`: ω, Richtung, Fahrt
+    line: [Vec<f64>; 3],
 }
 
 impl Seakeeping {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut s =
-            Self { added_mass: [[0.0; 6]; 6], poles: Default::default(), beta: vec![], omega: vec![], force: vec![] };
+        let mut s = Self {
+            added_mass: [[0.0; 6]; 6],
+            poles: Default::default(),
+            beta: vec![],
+            omega: vec![],
+            force: vec![],
+            stations: vec![],
+            line: Default::default(),
+        };
         let (mut pairs, mut n) = (vec![], 0);
         for line in text.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()) {
             let (key, rest) = line.split_once(',').ok_or("Zeile ohne Werte")?;
@@ -64,8 +140,54 @@ impl Seakeeping {
                     let one = |c: &[f64]| core::array::from_fn(|i| [c[2 * i], c[2 * i + 1]]);
                     s.force.push(v[1..].chunks(12).map(one).collect());
                 }
+                "lineomega" if v.len() > 1 => s.line[0] = v,
+                "linebeta" if v.len() > 1 => s.line[1] = v.iter().map(|b| b * DEG).collect(),
+                "linespeed" if v.len() > 1 => s.line[2] = v,
+                "station"
+                    if s.line.iter().all(|l| !l.is_empty())
+                        && v.len() == 7 + 24 * N_POLES + 2 * s.line.iter().map(Vec::len).product::<usize>() =>
+                {
+                    let (rad, dif) = v[7..].split_at(24 * N_POLES);
+                    let (nb, nu) = (s.line[1].len(), s.line[2].len());
+                    s.stations.push(Station {
+                        r: Vec3::new(v[0], v[1], 0.0),
+                        n: Vec3::new(v[2], v[3], v[4]),
+                        freeboard: v[5],
+                        draft: v[6],
+                        radiated: core::array::from_fn(|u| {
+                            core::array::from_fn(|p| {
+                                core::array::from_fn(|k| {
+                                    core::array::from_fn(|m| rad[12 * (N_POLES * u + p) + 2 * m + k])
+                                })
+                            })
+                        }),
+                        diffracted: dif
+                            .chunks(2 * nb * nu)
+                            .map(|w| w.chunks(2 * nu).map(|b| b.chunks(2).map(|c| [c[0], c[1]]).collect()).collect())
+                            .collect(),
+                    });
+                }
                 _ => return Err(format!("Seegangsdaten: unerwartete Zeile „{key}“")),
             }
+        }
+        // Gleichförmige Fahrt hebt kein Wasser. Die Datei erfüllt das nur bis auf die gerundeten
+        // Stellen; der Rest wird auf dem kürzesten Weg abgezogen
+        let steady = s.poles.map(|p| {
+            let n = p.re * p.re + p.im * p.im;
+            [-2.0 * p.re / n, -2.0 * p.im / n]
+        });
+        let norm: f64 = steady.iter().flatten().map(|z| z * z).sum();
+        for table in s.stations.iter_mut().flat_map(|x| &mut x.radiated) {
+            for m in 0..6 {
+                let rest: f64 = table.iter().zip(&steady).map(|(c, z)| c[0][m] * z[0] + c[1][m] * z[1]).sum();
+                for (c, z) in table.iter_mut().zip(&steady) {
+                    c[0][m] -= rest * z[0] / norm;
+                    c[1][m] -= rest * z[1] / norm;
+                }
+            }
+        }
+        if !s.stations.len().is_multiple_of(2) {
+            return Err("Wasserlinie: Backbord und Steuerbord ungleich".into());
         }
         if n != N_POLES || s.omega.len() < 2 || s.beta.len() < 2 || s.poles.iter().any(|p| p.re >= 0.0) {
             return Err("Seegangsdaten unvollständig oder instabil".into());
@@ -114,14 +236,19 @@ impl Seakeeping {
         (a, b)
     }
 
-    /// Beugungskraft aller Wellen im Körpersystem, bezogen auf O bei (x, y)
-    pub fn diffraction(&self, waves: &[Wave], x: f64, y: f64, yaw: f64, t: f64) -> Vec6 {
-        let mut f = [0.0; 6];
-        for w in waves {
+    /// Wellen im Bereich einer Tabelle über ω und Richtung, bezogen auf O bei (x, y)
+    fn terms<'a>(
+        omegas: &'a [f64],
+        betas: &'a [f64],
+        waves: &'a [Wave],
+        (x, y, yaw): (f64, f64, f64),
+        t: f64,
+    ) -> impl Iterator<Item = Term> + 'a {
+        waves.iter().filter_map(move |w| {
             // Die Wellenlänge zählt, nicht die Frequenz: in flachem Wasser die des
             // tiefen Wassers mit gleicher Wellenzahl
             let omega = (G * w.k).sqrt();
-            let (lo, hi) = (self.omega[0], self.omega[self.omega.len() - 1]);
+            let (lo, hi) = (omegas[0], omegas[omegas.len() - 1]);
             // Unter dem Bereich ∝ ω² (Kraft folgt der Wasserbeschleunigung). Darüber
             // bis 1,2-fach ausgeblendet (Setzung): dort bleibt Froude-Krylov allein.
             let fade = if omega < lo {
@@ -130,26 +257,93 @@ impl Seakeeping {
                 ((1.2 * hi - omega) / (0.2 * hi)).clamp(0.0, 1.0)
             };
             if fade == 0.0 {
-                continue;
+                return None;
             }
             let chi = libm::remainder(w.dir - yaw, 2.0 * core::f64::consts::PI);
-            let at = |v: &[f64], x: f64| {
-                let i = v.partition_point(|a| *a < x).clamp(1, v.len() - 1);
-                (i, ((x - v[i - 1]) / (v[i] - v[i - 1])).clamp(0.0, 1.0))
-            };
-            let ((i, a), (j, b)) = (at(&self.omega, omega), at(&self.beta, chi.abs()));
+            let ((i, a), (j, b)) = (locate(omegas, omega), locate(betas, chi.abs()));
             let theta = w.kx * x + w.ky * y - w.omega * t + w.phase;
-            let (c, s) = (cos(theta) * w.amplitude * fade, sin(theta) * w.amplitude * fade);
+            let (kx, ky) = (w.k * cos(chi), w.k * sin(chi));
+            Some(Term { i, a, j, b, theta, size: w.amplitude * fade, kx, ky, mirrored: chi < 0.0 })
+        })
+    }
+
+    /// Beugungskraft aller Wellen im Körpersystem, bezogen auf O bei (x, y)
+    pub fn diffraction(&self, waves: &[Wave], x: f64, y: f64, yaw: f64, t: f64) -> Vec6 {
+        let mut f = [0.0; 6];
+        for w in Self::terms(&self.omega, &self.beta, waves, (x, y, yaw), t) {
             for (d, out) in f.iter_mut().enumerate() {
-                let v = |k: usize| {
-                    let g = |i: usize, j: usize| self.force[i][j][d][k];
-                    (1.0 - a) * ((1.0 - b) * g(i - 1, j - 1) + b * g(i - 1, j))
-                        + a * ((1.0 - b) * g(i, j - 1) + b * g(i, j))
-                };
                 // Welle von der anderen Seite: Querkraft, Roll- und Giermoment drehen um
-                let side = if d % 2 == 1 && chi < 0.0 { -1.0 } else { 1.0 };
-                *out += side * (v(0) * c - v(1) * s);
+                let side = if d % 2 == 1 && w.mirrored { -1.0 } else { 1.0 };
+                *out += side * w.mix(w.theta, |i, j| self.force[i][j][d]);
             }
+        }
+        f
+    }
+
+    pub fn has_waterline(&self) -> bool {
+        !self.stations.is_empty()
+    }
+
+    /// Ankommende und gebeugte Welle an jedem Abschnitt der Wasserlinie bei der Fahrt `speed`
+    pub fn levels(&self, water: &impl WaterSurface, pos: Vec3, q: Quat, speed: f64, t: f64) -> Vec<Level> {
+        let n = self.stations.len();
+        let mut out: Vec<Level> = self
+            .stations
+            .iter()
+            .map(|s| {
+                let p = pos + q.rotate(s.r);
+                (water.elevation(p.x, p.y, t), 0.0)
+            })
+            .collect();
+        if n > 0 {
+            let yaw = q.to_euler().2;
+            let [omegas, betas, speeds] = &self.line;
+            let (u, c) = locate(speeds, speed);
+            for w in Self::terms(omegas, betas, water.components(), (pos.x, pos.y, yaw), t) {
+                for (i, o) in out.iter_mut().enumerate() {
+                    let s = &self.stations[if w.mirrored { (i + n / 2) % n } else { i }];
+                    let at = self.stations[i].r;
+                    o.1 += w.mix(w.theta + w.kx * at.x + w.ky * at.y, |i, j| {
+                        let d = &s.diffracted[i][j];
+                        core::array::from_fn(|k| (1.0 - c) * d[u - 1][k] + c * d[u][k])
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Höhe der abgestrahlten Wellen an jedem Abschnitt aus dem Gedächtnis `x`:
+    /// ζ = -(∂φ/∂t - U ∂φ/∂x)/g
+    pub fn radiated(&self, x: &Memory, speed: f64) -> Vec<f64> {
+        let one = |s: &Station| {
+            let mut z = 0.0;
+            for (n, (c, d)) in s.radiated[0].iter().zip(&s.radiated[1]).enumerate() {
+                for m in 0..6 {
+                    let c = [c[0][m] + speed * d[0][m], c[1][m] + speed * d[1][m]];
+                    let i = 12 * n + 2 * m;
+                    z += c[0] * 2.0 * x[i] - c[1] * 2.0 * x[i + 1];
+                }
+            }
+            z
+        };
+        self.stations.iter().map(one).collect()
+    }
+
+    /// Druck der eigenen Wellen zwischen Konstruktionswasserlinie und wirklicher Oberfläche.
+    ///
+    /// Die Druckintegration reicht nur bis zur ankommenden Welle, Strahlung und Beugung nur bis
+    /// zur Konstruktionswasserlinie. Es fehlt die Fläche, die das Boot durch eigene Wellen
+    /// zusätzlich benetzt oder freilegt: ½ρg ζ² je Meter Wasserlinie mit der Höhe ζ über der
+    /// Linie am Rumpf, abzüglich desselben Terms ohne eigene Wellen. Im Mittel ist das der
+    /// Wasserlinienterm des Zusatzwiderstands (docs/validierung.md, M7).
+    pub fn waterline(&self, pos: Vec3, q: Quat, levels: &[Level], x: &Memory, speed: f64) -> Vec6 {
+        let mut f = [0.0; 6];
+        for ((s, l), own) in self.stations.iter().zip(levels).zip(self.radiated(x, speed)) {
+            let depth = (pos + q.rotate(s.r)).z + l.0;
+            let g = |z: f64| head(z, s.freeboard, s.draft);
+            let force = s.n * (-RHO_WATER * G * (g(depth + l.1 + own) - g(depth)));
+            f = add6(&f, &join(force, s.r.cross(force)));
         }
         f
     }

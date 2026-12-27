@@ -1,0 +1,10 @@
+# Zusatzwiderstand zweier Yachtrümpfe im Schlepptank, Wellen genau von vorn, aufrecht, Längsbewegung gesperrt.
+# Bordogna, "The Influence of the Aerodynamic Forces on the Seakeeping ...", MSc TU Delft 2013, uuid:a90ecb47-ffa3-44e7-8d43-db34e0372dbd
+# Bild 4.7 (Modell 43, breit) und 4.9 (Modell 45, schmal), Fn 0,325, Amplitude 25 mm bei LWL 1,71 m. Vom Bild abgelesen, etwa ± 0,005.
+# R / (rho g LWL a^2). Nur Vergleich, nichts wird daran angepasst.
+lambda_lwl,model43,model45
+1.17,0.270,0.160
+1.32,0.334,0.235
+1.46,0.328,0.262
+1.75,0.198,0.165
+2.05,0.118,0.068

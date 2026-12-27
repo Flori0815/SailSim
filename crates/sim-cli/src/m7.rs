@@ -44,8 +44,8 @@ fn response(y: &Yacht, omega: f64, dir: f64) -> [f64; 2] {
 }
 
 pub struct Tow {
-    /// davon Druckintegration, Strahlung, Beugung
-    parts: [f64; 3],
+    /// davon Druckintegration, Strahlung, Beugung, eigene Wellen an der Wasserlinie
+    parts: [f64; 4],
     /// mittlere Bremskraft, N
     drag: f64,
     /// Zusatzwiderstand aus der abgestrahlten Energie, N
@@ -64,10 +64,18 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
     let mut s = Sim::new(y.clone(), SimState::at_rest(), DT);
     only(
         &mut s,
-        &[Component::Hydrostatics, Component::Weight, Component::Radiation, Component::Diffraction, Component::Munk],
+        &[
+            Component::Hydrostatics,
+            Component::Weight,
+            Component::Radiation,
+            Component::Diffraction,
+            Component::OwnWaves,
+            Component::Munk,
+        ],
     );
     s.locks.yaw = true;
     s.state.nu[0] = speed;
+    s.state.slow[0] = speed;
     let (a, length) = wave.unwrap_or((0.0, 10.0));
     let w = Waves::regular(a, length, PI + mu, DEEP);
     let (k, omega) = (w.waves[0].k, w.waves[0].omega);
@@ -94,7 +102,7 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
     let (mut force, mut square) = (0.0, vec![0.0; xs.len()]);
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     let depth = 0.5 * y.boat.hull.tc;
-    let mut parts = [0.0; 3];
+    let mut parts = [0.0; 4];
     for i in 0..settle + count {
         s.step(&w, &calm);
         s.state.nu[0] = speed;
@@ -110,7 +118,8 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
             .filter(|c| s.enabled.get(**c))
             .fold([0.0; 6], |a: Vec6, c| core::array::from_fn(|j| a[j] + o.loads[*c as usize][j]));
         force -= s.state.q.rotate(split(&sum).0).x / count as f64;
-        for (p, c) in parts.iter_mut().zip([Component::Hydrostatics, Component::Radiation, Component::Diffraction]) {
+        let named = [Component::Hydrostatics, Component::Radiation, Component::Diffraction, Component::OwnWaves];
+        for (p, c) in parts.iter_mut().zip(named) {
             *p -= s.state.q.rotate(split(&o.loads[c as usize]).0).x / count as f64;
         }
         let (v, r) = split(&s.state.nu);
@@ -247,6 +256,74 @@ pub fn motion() -> Res<()> {
     Ok(())
 }
 
+/// Schleppversuche: gegen die Energiebilanz und gegen Messungen
+pub fn towing(y: &Yacht) -> Res<String> {
+    // --- Zusatzwiderstand
+    let sections = csv("validation/reference/obrigado_sections.csv")?;
+    let speed = 5.0 * REF_KNOT;
+    let still = tow(y, &sections, speed, None);
+    let cases: Vec<(f64, f64)> =
+        [6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 30.0].iter().map(|r| (0.1, *r)).chain([(0.2, 12.0), (0.2, 15.0)]).collect();
+    let mut s = String::from(
+        "\n## Zusatzwiderstand gegen die Welle\n\nSchleppversuch bei 5 kn. „Simulation“: mittlere Kraft der Simulation gegenüber ruhigem \
+         Wasser. „Energie“: abgestrahlte Leistung nach dem Ansatz von Gerritsma und Beukelman mit der Dämpfung je Rumpfabschnitt aus \
+         Capytaine. Bewegungen je Amplitude beziehungsweise je Wellensteigung.\n\n\
+         | Wellenlänge m | Amplitude m | Tauchen | Stampfen | Simulation N | davon Druck | Strahlung | Beugung | Wasserlinie | Energie N | Verhältnis |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+    );
+    for ((a, l), t) in cases.iter().zip(parallel(&cases, |c| tow(y, &sections, speed, Some(*c)))) {
+        let d = t.drag - still.drag;
+        let _ = writeln!(
+            s,
+            "| {l} | {a} | {:.2} | {:.2} | {d:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} |",
+            t.heave,
+            t.pitch,
+            t.parts[0] - still.parts[0],
+            t.parts[1] - still.parts[1],
+            t.parts[2] - still.parts[2],
+            t.parts[3] - still.parts[3],
+            t.energy,
+            d / t.energy
+        );
+    }
+
+    // --- Gegen Messungen im Schlepptank
+    let mut sections = sections;
+    sections.extend(csv("validation/reference/obrigado_sections_high.csv")?);
+    let l = y.boat.hull.lwl;
+    let speed = 0.325 * (9.81 * l).sqrt();
+    // Amplitude wie im Tank, 25 mm bei 1,71 m Wasserlinie
+    let a = 0.025 / 1.71 * l;
+    let still = tow(y, &sections, speed, None);
+    let table = csv("validation/reference/delft_added_resistance.csv")?;
+    let runs = parallel(&table, |r| tow(y, &sections, speed, Some((a, r[0] * l))));
+    let _ = write!(
+        s,
+        "\n## Zusatzwiderstand gegen Messungen\n\nZwei Yachtrümpfe der Delfter Reihe im Schlepptank (Bordogna 2013), Froude-Zahl 0,325, \
+         für die Obrigado also {:.1} kn und {a:.2} m Amplitude. R/(ρ g L a²). Die Obrigado (Breite/Länge {:.2}) ist keiner der beiden \
+         Rümpfe (0,36 und 0,24); der Vergleich zeigt Größe und Verlauf, nicht mehr.\n\n\
+         | Wellenlänge/LWL | Tank, breit | Tank, schmal | Simulation | davon Druck | Strahlung | Beugung | Wasserlinie | Energie |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+        speed / REF_KNOT,
+        y.boat.hull.bwl / l
+    );
+    let unit = sim_core::units::RHO_WATER * 9.81 * l * a * a;
+    for (r, t) in table.iter().zip(runs) {
+        let p: Vec<String> = (0..4).map(|k| format!("{:.2}", (t.parts[k] - still.parts[k]) / unit)).collect();
+        let _ = writeln!(
+            s,
+            "| {} | {:.2} | {:.2} | **{:.2}** | {} | {:.2} |",
+            r[0],
+            r[1],
+            r[2],
+            (t.drag - still.drag) / unit,
+            p.join(" | "),
+            t.energy / unit
+        );
+    }
+    Ok(s)
+}
+
 pub fn report(out: Option<&String>) -> Res<()> {
     let y = yacht("obrigado")?;
     let mut s = String::from(
@@ -291,33 +368,7 @@ pub fn report(out: Option<&String>) -> Res<()> {
         100.0 * worst[1]
     );
 
-    // --- Zusatzwiderstand
-    let sections = csv("validation/reference/obrigado_sections.csv")?;
-    let speed = 5.0 * REF_KNOT;
-    let still = tow(&y, &sections, speed, None);
-    let cases: Vec<(f64, f64)> =
-        [6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 30.0].iter().map(|r| (0.1, *r)).chain([(0.2, 12.0), (0.2, 15.0)]).collect();
-    s.push_str(
-        "\n## Zusatzwiderstand gegen die Welle\n\nSchleppversuch bei 5 kn. „Simulation“: mittlere Kraft der Simulation gegenüber ruhigem \
-         Wasser. „Energie“: abgestrahlte Leistung nach dem Ansatz von Gerritsma und Beukelman mit der Dämpfung je Rumpfabschnitt aus \
-         Capytaine. Bewegungen je Amplitude beziehungsweise je Wellensteigung.\n\n\
-         | Wellenlänge m | Amplitude m | Tauchen | Stampfen | Simulation N | davon Druck | Strahlung | Beugung | Energie N | Verhältnis |\n\
-         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
-    );
-    for ((a, l), t) in cases.iter().zip(parallel(&cases, |c| tow(&y, &sections, speed, Some(*c)))) {
-        let d = t.drag - still.drag;
-        let _ = writeln!(
-            s,
-            "| {l} | {a} | {:.2} | {:.2} | {d:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} |",
-            t.heave,
-            t.pitch,
-            t.parts[0] - still.parts[0],
-            t.parts[1] - still.parts[1],
-            t.parts[2] - still.parts[2],
-            t.energy,
-            d / t.energy
-        );
-    }
+    s.push_str(&towing(&y)?);
 
     // --- Unter Segeln
     let seas = [(0.0, 3.0), (0.5, 3.0), (1.0, 4.0), (1.5, 5.0)];

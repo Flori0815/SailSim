@@ -6,6 +6,8 @@ angenähert durch ein Zustandsraummodell mit gemeinsamen Polen. Schreibt boats/<
     cargo build --release -p sim-cli
     python tools/seakeeping.py obrigado
     python tools/seakeeping.py --high obrigado    (nur Dämpfung je Abschnitt bei 5 bis 10 1/s)
+    python tools/seakeeping.py --waterline obrigado    (Höhe der eigenen Wellen am Rumpf, ergänzt die Datei)
+    python tools/seakeeping.py --drift obrigado   (mittlere Kraft ohne Fahrt aus dem Fernfeld, zur Probe)
 
 Achsen der Ausgabe wie im Kern: x vorn, y Steuerbord, z unten, Bezug O.
 Zeitgesetz exp(-iωt). Kraft der Strahlung: -(A·a + B·v).
@@ -13,10 +15,12 @@ Zeitgesetz exp(-iωt). Kraft der Strahlung: -(A·a + B·v).
 import logging
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import capytaine as cpt
 import numpy as np
+from capytaine.bem.problems_and_results import LinearPotentialFlowProblem
 from scipy.optimize import least_squares
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -263,7 +267,152 @@ def high(name):
     (ROOT / f"validation/reference/{name}_sections_high.csv").write_text("\n".join(o) + "\n")
 
 
+# Abschnitte der Wasserlinie je Seite
+STATIONS = 10
+# Abstand der Auswertepunkte vom Rumpf: näher stört die Netzfeinheit
+OFFSET = 0.05
+# Stützstellen der gebeugten Welle am Rumpf: ω und Richtung der Welle, Fahrt des Boots
+LINE_WAVES = np.arange(0.6, 4.3, 0.4)
+LINE_BETA = np.radians(np.arange(0, 181, 30))
+LINE_SPEED = np.array([0, 1.5, 3.0, 4.5])
+
+
+def line(b):
+    """Kanten der Wasserlinie: Mitte, Länge, Normale mit waagerechter Länge eins"""
+    m, v, e = b.mesh, b.mesh.vertices, []
+    for f, n in zip(m.faces, m.faces_normals):
+        f = list(dict.fromkeys(f))
+        for p, q in zip(f, f[1:] + f[:1]):
+            p, q = v[p], v[q]
+            if abs(p[2]) < 1e-6 and abs(q[2]) < 1e-6 and abs(n[2]) < 0.999 and np.hypot(*(p - q)[:2]) > 1e-9:
+                # je Meter Höhe zählt die schräge Fläche
+                e.append([*(0.5 * (p + q)), np.hypot(*(p - q)[:2]), *(n / np.hypot(*n[:2]))])
+    e = np.array(e)
+    return e[:, :3], e[:, 3], e[:, 4:]
+
+
+_job = {}
+
+
+def _init(name):
+    logging.getLogger("capytaine").setLevel(logging.ERROR)
+    b = body(load(name)[0])
+    r, _, n = line(b)
+    _job.update(b=b, points=r + OFFSET * n * [1, 1, 0], s=cpt.BEMSolver())
+
+
+def _radiated(w):
+    """φ/g·iω und ∂φ/∂x/g am Rumpf je Geschwindigkeit in jedem Freiheitsgrad"""
+    b, s, x = _job["b"], _job["s"], _job["points"]
+    out = []
+    for d, f in zip(DOFS, FLIP):
+        q = s.solve(cpt.RadiationProblem(body=b, omega=w, radiating_dof=d, rho=RHO, g=G))
+        v = f / (-1j * w * G)
+        out.append([1j * w * v * s.compute_potential(x, q), v * s._compute_potential_gradient(x, q)[:, 0]])
+    return np.array(out)
+
+
+def _diffracted(job):
+    """Höhe der gebeugten Welle am fahrenden Boot, Randbedingung der Welle bei der
+    Begegnungsfrequenz; das Feld selbst wie ohne Fahrt (Salvesen, Tuck und Faltinsen 1970)"""
+    w, beta, speed = job
+    b, s, x = _job["b"], _job["s"], _job["points"]
+    k = w * w / G
+    meet = w - k * speed * np.cos(beta)
+    c, n = b.mesh.faces_centers, b.mesh.faces_normals
+    d = np.array([np.cos(beta), -np.sin(beta)])
+    flow = G / (1j * w) * k * np.exp(k * c[:, 2] + 1j * k * (c[:, :2] @ d)) * (1j * (n[:, :2] @ d) + n[:, 2])
+    # Überholt das Boot die Welle, dreht das Zeitgesetz um: konjugiert rechnen
+    turn = np.conj if meet < 0 else (lambda z: z)
+    edge = np.zeros(b.mesh_including_lid.nb_faces, complex)
+    edge[b.hull_mask] = -turn(flow)
+    # sehr langsame Begegnung: Feld wie bei 0,4 1/s
+    q = s.solve(LinearPotentialFlowProblem(body=b, omega=max(abs(meet), 0.4), rho=RHO, g=G, boundary_condition=edge))
+    return (1j * meet * turn(s.compute_potential(x, q)) + speed * turn(s._compute_potential_gradient(x, q)[:, 0])) / G
+
+
+def waterline(name):
+    """Wasserhöhe am Rumpf durch Strahlung (Zustandsraum mit den Polen der Kräfte) und Beugung,
+    beide mit Fahrt. Braucht die Datei aus main() und ergänzt sie um die Zeilen `station`."""
+    mesh, _ = load(name)
+    r, dl, n = line(body(mesh))
+    path = ROOT / f"boats/{name}_seakeeping.csv"
+    lines = [l for l in path.read_text().splitlines() if not l.startswith(("station", "# station", "line", "# line"))]
+    poles = np.array([complex(*map(float, l.split(",")[1:3])) for l in lines if l.startswith("pole,")])
+    with ProcessPoolExecutor(4, initializer=_init, initargs=(name,)) as ex:
+        H = np.array(list(ex.map(_radiated, OMEGA)))  # ω, Freiheitsgrad, 2, Kante
+        jobs = [(w, x, u) for w in LINE_WAVES for x in LINE_BETA for u in LINE_SPEED]
+        D = np.array(list(ex.map(_diffracted, jobs))).reshape(len(LINE_WAVES), len(LINE_BETA), len(LINE_SPEED), -1)
+    grid = np.linspace(r[:, 0].min(), r[:, 0].max(), STATIONS + 1)
+    slot = np.clip(np.searchsorted(grid, r[:, 0], side="right") - 1, 0, STATIONS - 1)
+    P = basis(-1j * OMEGA, poles)
+    # Wie in fit(): gleichförmige Fahrt hebt nichts, die stehende Welle steckt im Restwiderstand
+    null = np.linalg.svd(basis(np.array([0j]), poles).real[0][None])[2][1:].T
+    split_ = lambda z: np.concatenate([z.real, z.imag])
+    o, worst = [], np.zeros(2)
+    f = lambda v, d: ",".join(f"{y:.{d}g}" for y in np.ravel(v))
+    for side in (1, -1):  # Steuerbord ist y < 0 bei Capytaine
+        for i in range(STATIONS):
+            k = (slot == i) & (r[:, 1] * side <= 0)
+            w = dl[k] / dl[k].sum()
+            c, area = w @ r[k], dl[k] @ n[k]
+            h = H[..., k] @ w
+            fit_ = []
+            for j in range(2):
+                x = null @ np.linalg.lstsq(split_(P @ null), split_(h[:, :, j]), rcond=1e-9)[0]
+                worst[j] = max(worst[j], np.abs(P @ x - h[:, :, j])[OMEGA > 1][:, [2, 4]].max() / np.abs(h[:, [2, 4], j]).max())
+                fit_.append(x.reshape(2, len(poles), 6).transpose(1, 2, 0))
+            near = mesh.vertices[np.abs(mesh.vertices[:, 0] - c[0]) < 0.6]
+            # Phase gegen die ankommende Welle am selben Ort: ändert sich langsam, lässt sich interpolieren
+            wave = np.exp(-1j * (LINE_WAVES**2 / G)[:, None] * (np.cos(LINE_BETA) * c[0] - np.sin(LINE_BETA) * c[1]))
+            d = D[..., k] @ w * wave[:, :, None]
+            head = [c[0], -c[1], area[0], -area[1], -area[2], near[:, 2].max(), -near[:, 2].min()]
+            o.append("station," + f(head, 4) + "," + f(fit_, 4) + "," + f(np.stack([d.real, d.imag], -1), 3))
+    print(f"{len(o)} Abschnitte, größter Fehler bei Tauchen und Stampfen über 1 1/s {np.round(100 * worst, 1)} %")
+    lines += [
+        f"# line (tools/seakeeping.py --waterline {name}): Stützstellen der Beugung am Rumpf: ω, Richtung in Grad, Fahrt in m/s",
+        "lineomega," + f(LINE_WAVES, 4),
+        "linebeta," + f(np.degrees(LINE_BETA), 4),
+        "linespeed," + f(LINE_SPEED, 4),
+        "# station: Abschnitte der Wasserlinie, erst Steuerbord, dann Backbord. x, y; Normale mal Länge (x, y, z); Freibord; Tiefe;",
+        "# Wasserhöhe je Geschwindigkeit und dasselbe je m/s Fahrt: Pol x Freiheitsgrad x 2; gebeugte Welle, Phase gegen die",
+        "# ankommende am selben Ort: ω x Richtung x Fahrt x (Re, Im)",
+    ]
+    path.write_text("\n".join(lines + o) + "\n")
+
+
+def drift(name):
+    """Mittlere Kraft gegen Wellen von vorn ohne Fahrt aus der Energie im Fernfeld (Maruo 1960):
+    was das Boot streut, fehlt der ankommenden Welle. Unabhängige Probe für den Kern."""
+    mesh, info = load(name)
+    b = body(mesh)
+    m, c, k, q = info["mass"], info["cog"], info["k"], ["Heave", "Pitch"]
+    M = np.array([[m, -m * c[0]], [-m * c[0], m * (k[1] ** 2 + c[0] ** 2 + c[2] ** 2)]])
+    C = np.diag(info["stiffness"]).astype(float)
+    C[0, 1] = C[1, 0] = RHO * G * m_x(b)
+    s, a = cpt.BEMSolver(), np.linspace(0, 2 * np.pi, 73)[:-1]
+    o = [f"# Erzeugt mit tools/seakeeping.py --drift {name}. Wellen von vorn, ohne Fahrt; Kraft gegen das Boot je Amplitude², N/m².", "length_m,force"]
+    for length in (5.4, 8.0, 10.53, 13.14, 18.45):
+        w = np.sqrt(2 * np.pi * G / length)
+        d = s.solve(cpt.DiffractionProblem(body=b, omega=w, wave_direction=np.pi, rho=RHO, g=G))
+        r = [s.solve(cpt.RadiationProblem(body=b, omega=w, radiating_dof=j, rho=RHO, g=G)) for j in q]
+        fk = cpt.bem.airy_waves.froude_krylov_force(d.problem)
+        A, B = (np.array([[getattr(y, z)[i] for y in r] for i in q]) for z in ("added_mass", "radiation_damping"))
+        xi = np.linalg.solve(-w * w * (M + A) - 1j * w * B + C, [d.forces[i] + fk[i] for i in q])
+        R = 40 * length
+        x = np.c_[R * np.cos(a), R * np.sin(a), 0 * a - 1e-6]
+        eta = w / G * (s.compute_potential(x, d) + sum(v * s.compute_potential(x, y) for v, y in zip(xi, r)))
+        o.append(f"{length},{RHO * G / 4 * (np.abs(eta) ** 2 * R * (1 + np.cos(a))).sum() * (a[1] - a[0]):.5g}")
+    (ROOT / f"validation/reference/{name}_drift.csv").write_text("\n".join(o) + "\n")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--drift"]:
+        drift(sys.argv[2])
+        sys.exit()
+    if sys.argv[1:2] == ["--waterline"]:
+        waterline(sys.argv[2])
+        sys.exit()
     if sys.argv[1:2] == ["--high"]:
         high(sys.argv[2])
         sys.exit()
