@@ -60,7 +60,7 @@ export class Polar {
 
   /**
    * Schnellstes Segel innerhalb der Grenzen. `sails`: Auswahl an ids, sonst alle. `waveDrag`:
-   * Faktor auf den Zusatzwiderstand im Seegang, 0 = ohne, 0,5 = eher wie die Zeitsimulation. Hält keines
+   * Faktor auf den Zusatzwiderstand im Seegang, 0 = ohne, 0,5 = in hohen Wellen eher wie die Zeitsimulation. Hält keines
    * die Krängung ein, das mit der geringsten und `over: true`. Krängung 90: nicht segelbar.
    */
   best(at, { sails = this.sails.map((s) => s.id), limits, waveDrag = 1 } = {}) {

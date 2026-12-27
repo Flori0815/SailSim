@@ -57,6 +57,6 @@ Herleitung und Prüfung stehen in [docs/validierung.md](../docs/validierung.md#p
 - **Glattes Wasser, Groß und Fock, 6 bis 20 kn:** Modell aus M6, dort mit ORC und eigener Messung verglichen.
   Unter 6 und über 20 kn extrapoliert.
 - **Code 0:** ORC-Beiwerte, aber geschätzte Segelmaße. Nicht geprüft.
-- **Seegang:** der unsicherste Teil. Der Zusatzwiderstand nach Gerritsma und Beukelman ist mindestens doppelt so
-  groß wie in der eigenen Zeitsimulation. `waveDrag` verkleinert ihn. Von der Seite und von achtern wirken Wellen fast nicht,
+- **Seegang:** der unsicherste Teil. Der Zusatzwiderstand nach Gerritsma und Beukelman passt bei 16 kn
+  und 1 m Welle zur eigenen Zeitsimulation, in höheren Wellen ist er etwa doppelt so groß. `waveDrag` verkleinert ihn. Von der Seite und von achtern wirken Wellen fast nicht,
   Surfen fehlt.

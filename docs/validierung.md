@@ -422,15 +422,16 @@ mit dem Stromdreieck überein. Der Übergang nach einer Änderung (0,05 m/s je S
 bis etwa 9 1/s. Den letzten Wert festzuhalten überschätzte die Dämpfung dort dreifach. `obrigado_sections_high.csv` ergänzt
 5 bis 10 1/s. Der Deckel gegen irreguläre Frequenzen ist dort feiner; ein viermal feineres Netz ändert die Summe um höchstens 1,5 %.
 
-**Zusatzwiderstand ist unsicher.** Bei 16 kn, 45°, Hs 1 m und 4 s:
+**Zusatzwiderstand ist unsicher.** Bei 16 kn, 45°, Hs 1 m und 4 s, 1. Reff:
 
 | Quelle | Fahrt gegen glattes Wasser |
 |---|--:|
 | Zeitsimulation M7 | −14 % |
-| Polare, `waveDrag` 0,5 | −9 % |
-| Polare, `waveDrag` 1 (Standard) | −20 % |
+| Polare, `waveDrag` 0,5 | −8 % |
+| Polare, `waveDrag` 1 (Standard) | −15 % |
 
-Die Zeitsimulation rechnet seit Dezember 2026 mit eigenen Wellen am Rumpf und tiefem Eintauchen, siehe M7. In der Tabelle fehlen Reflexion an kurzen
+Die Zeitsimulation rechnet seit Dezember 2026 mit eigenen Wellen am Rumpf und tiefem Eintauchen, siehe M7. Bei höheren Wellen und wenig Wind bremst die
+Polare stärker als sie: 16 kn und 1,5 m −18 gegen −8 %, 10 kn und 1 m −50 gegen −37 %. In der Tabelle fehlen Reflexion an kurzen
 Wellen, Verlust an Segelkraft durch Stampfen und Schläge. Der Ansatz wächst mit Hs² und überschätzt steile Wellen.
 Entscheiden kann das nur ein Logbuch mit Seegang. Kalibriert ist nichts.
 
