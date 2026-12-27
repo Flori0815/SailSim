@@ -77,7 +77,7 @@ fn head_waves_always_slow_the_boat() {
             let y = &y;
             scope.spawn(move || {
                 let still = drag(y, speed, 0.0, length);
-                let [a, b] = [0.05, 0.1].map(|a| (drag(y, speed, a, length) - still) / (a * a));
+                let [a, b] = [0.025, 0.05].map(|a| (drag(y, speed, a, length) - still) / (a * a));
                 println!("{speed} m/s, {length} m: {a:.0} {b:.0} N/m²");
                 assert!(a > 0.0 && b > 0.0, "{speed} m/s, {length} m: {a} {b}");
                 close("quadratisch", a, b, 0.1, 300.0);

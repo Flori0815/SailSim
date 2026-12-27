@@ -1,9 +1,12 @@
 //! Strahlung und Beugung des Rumpfs aus Capytaine (tools/seakeeping.py).
 //!
 //! Cummins-Gleichung mit Zustandsraum statt Faltung: ẋ = p x + ν je Pol, Kraft = -Σ C x.
-//! Capytaine rechnet ohne Fahrt. Als einfache Fahrtkorrektur wirken die Geschwindigkeiten
-//! im Körpersystem (Anstellwinkel durch Stampfen zählt also als Tauchen) und das
-//! Munk-Moment der Tauchbewegung, siehe `sim.rs`.
+//! Das Feld von Capytaine gilt ohne Fahrt. Die Fahrt kommt nach Salvesen, Tuck und Faltinsen (1970)
+//! dazu, Form wie bei Bordogna (TU Delft 2013, Anhang A.1): Kraft = -(∂/∂t - U ∂/∂x) des Impulses.
+//! Die Geschwindigkeiten gelten im Körpersystem (Anstellwinkel durch Stampfen zählt als Tauchen), der
+//! Impuls quer zur Fahrt gibt ein Moment (`momentum`; bei unendlicher Frequenz das Munk-Moment in
+//! `sim.rs`), und die Beugung gilt bei der Begegnungsfrequenz.
+use crate::breaking::Roller;
 use crate::env::WaterSurface;
 use crate::math::*;
 use crate::units::{DEG, G, RHO_WATER};
@@ -21,6 +24,8 @@ struct Pole {
     im: f64,
     /// Koeffizienten zu 2 Re x und -2 Im x
     c: [Mat6; 2],
+    /// Dasselbe für den Impuls: ∫ der Kraft über die Zeit
+    p: [Mat6; 2],
 }
 
 /// Abschnitt der Wasserlinie mit der Höhe der eigenen Wellen des Boots
@@ -94,8 +99,9 @@ pub struct Seakeeping {
     poles: [Pole; N_POLES],
     beta: Vec<f64>,
     omega: Vec<f64>,
-    /// [ω][Richtung][Freiheitsgrad] = (Re, Im) je Meter Amplitude
-    force: Vec<Vec<[[f64; 2]; 6]>>,
+    speed: Vec<f64>,
+    /// [ω][Richtung][Fahrt][Freiheitsgrad] = (Re, Im) je Meter Amplitude
+    force: Vec<Vec<Vec<[[f64; 2]; 6]>>>,
     /// Erst Steuerbord, dann in gleicher Folge Backbord; leer ohne Daten
     stations: Vec<Station>,
     /// Stützstellen von `Station::diffracted`: ω, Richtung, Fahrt
@@ -109,6 +115,7 @@ impl Seakeeping {
             poles: Default::default(),
             beta: vec![],
             omega: vec![],
+            speed: vec![],
             force: vec![],
             stations: vec![],
             line: Default::default(),
@@ -134,11 +141,13 @@ impl Seakeeping {
                     }
                     n += 1;
                 }
+                "speed" => s.speed = v,
                 "beta" => s.beta = v.iter().map(|b| b * DEG).collect(),
-                "diffraction" if v.len() == 1 + 12 * s.beta.len() => {
+                "diffraction" if v.len() == 1 + 12 * s.beta.len() * s.speed.len() => {
                     s.omega.push(v[0]);
                     let one = |c: &[f64]| core::array::from_fn(|i| [c[2 * i], c[2 * i + 1]]);
-                    s.force.push(v[1..].chunks(12).map(one).collect());
+                    let nu = s.speed.len();
+                    s.force.push(v[1..].chunks(12 * nu).map(|b| b.chunks(12).map(one).collect()).collect());
                 }
                 "lineomega" if v.len() > 1 => s.line[0] = v,
                 "linebeta" if v.len() > 1 => s.line[1] = v.iter().map(|b| b * DEG).collect(),
@@ -186,10 +195,29 @@ impl Seakeeping {
                 }
             }
         }
+        // Kraft Σ c/(s-p), Impuls dieselbe Kraft durch s. Weil Σ c/p = 0 ist (gleichförmige Fahrt strahlt
+        // nicht), bleibt Σ (c/p)/(s-p). Der Rest aus gerundeten Stellen wird wie oben abgezogen
+        for i in 0..6 {
+            for j in 0..6 {
+                let rest: f64 =
+                    s.poles.iter().zip(&steady).map(|(p, z)| p.c[0][i][j] * z[0] + p.c[1][i][j] * z[1]).sum();
+                for (p, z) in s.poles.iter_mut().zip(&steady) {
+                    let c = [0, 1].map(|k| p.c[k][i][j] - rest * z[k] / norm);
+                    let n = p.re * p.re + p.im * p.im;
+                    p.p[0][i][j] = (c[0] * p.re + c[1] * p.im) / n;
+                    p.p[1][i][j] = (c[1] * p.re - c[0] * p.im) / n;
+                }
+            }
+        }
         if !s.stations.len().is_multiple_of(2) {
             return Err("Wasserlinie: Backbord und Steuerbord ungleich".into());
         }
-        if n != N_POLES || s.omega.len() < 2 || s.beta.len() < 2 || s.poles.iter().any(|p| p.re >= 0.0) {
+        if n != N_POLES
+            || s.omega.len() < 2
+            || s.beta.len() < 2
+            || s.speed.len() < 2
+            || s.poles.iter().any(|p| p.re >= 0.0)
+        {
             return Err("Seegangsdaten unvollständig oder instabil".into());
         }
         Ok(s)
@@ -209,6 +237,23 @@ impl Seakeeping {
             f = add6(&f, &scale6(&add6(&mul6(&p.c[0], &re), &mul6(&p.c[1], &im)), -1.0));
         }
         (f, rate)
+    }
+
+    /// Impuls aus dem Gedächtnis bei gleichförmiger Bewegung mit 1 m/s in Richtung `m`: A(0) - A(∞)
+    pub fn still(&self, m: usize) -> f64 {
+        let one = |p: &Pole| -2.0 * (p.p[0][m][m] * p.re + p.p[1][m][m] * p.im) / (p.re * p.re + p.im * p.im);
+        self.poles.iter().map(one).sum()
+    }
+
+    /// Impuls des Wassers aus dem Gedächtnis `x`, ohne den Anteil der Zusatzmasse bei unendlicher Frequenz
+    pub fn momentum(&self, x: &Memory) -> Vec6 {
+        let mut out = [0.0; 6];
+        for (n, p) in self.poles.iter().enumerate() {
+            let re = core::array::from_fn(|m| 2.0 * x[12 * n + 2 * m]);
+            let im = core::array::from_fn(|m| -2.0 * x[12 * n + 2 * m + 1]);
+            out = add6(&out, &add6(&mul6(&p.p[0], &re), &mul6(&p.p[1], &im)));
+        }
+        out
     }
 
     /// Dämpfung und Zusatzmasse des Modells bei einer Frequenz, für Tests
@@ -267,14 +312,19 @@ impl Seakeeping {
         })
     }
 
-    /// Beugungskraft aller Wellen im Körpersystem, bezogen auf O bei (x, y)
-    pub fn diffraction(&self, waves: &[Wave], x: f64, y: f64, yaw: f64, t: f64) -> Vec6 {
+    /// Beugungskraft aller Wellen im Körpersystem bei der Fahrt `speed`, bezogen auf O bei (x, y)
+    pub fn diffraction(&self, waves: &[Wave], (x, y, yaw): (f64, f64, f64), speed: f64, t: f64) -> Vec6 {
         let mut f = [0.0; 6];
+        let (u, c) = locate(&self.speed, speed);
         for w in Self::terms(&self.omega, &self.beta, waves, (x, y, yaw), t) {
             for (d, out) in f.iter_mut().enumerate() {
                 // Welle von der anderen Seite: Querkraft, Roll- und Giermoment drehen um
                 let side = if d % 2 == 1 && w.mirrored { -1.0 } else { 1.0 };
-                *out += side * w.mix(w.theta, |i, j| self.force[i][j][d]);
+                *out += side
+                    * w.mix(w.theta, |i, j| {
+                        let f = &self.force[i][j];
+                        core::array::from_fn(|k| (1.0 - c) * f[u - 1][d][k] + c * f[u][d][k])
+                    });
             }
         }
         f
@@ -345,6 +395,32 @@ impl Seakeeping {
         let i = half.partition_point(|s| s.r.x < x).clamp(1, half.len() - 1);
         let f = ((x - half[i - 1].r.x) / (half[i].r.x - half[i - 1].r.x)).clamp(0.0, 1.0);
         [0, half.len()].map(|k| own[k + i - 1] * (1.0 - f) + own[k + i] * f)
+    }
+
+    /// Punkte der Wasserlinie im Körpersystem
+    pub fn waterline_points(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.stations.iter().map(|s| s.r)
+    }
+
+    /// Stoß der Walzen brechender Wellen gegen den Rumpf: Die Walze liegt auf der Oberfläche und verliert
+    /// an der Außenhaut ihre Geschwindigkeit senkrecht zu ihr, F = ρ v² je Fläche. `nu`: Bewegung des Boots
+    pub fn rollers(&self, pos: Vec3, q: Quat, nu: &Vec6, levels: &[Level], own: &[f64], rollers: &[Roller]) -> Vec6 {
+        let (mut f, (v, w)) = ([0.0; 6], split(nu));
+        for (((s, l), own), roller) in self.stations.iter().zip(levels).zip(own).zip(rollers) {
+            if roller.thickness <= 0.0 {
+                continue;
+            }
+            let height = (pos + q.rotate(s.r)).z + l.0 + own;
+            let (low, high) = (height.max(-s.draft), (height + roller.thickness).min(s.freeboard));
+            let normal = s.n * (1.0 / s.n.norm());
+            let r = Vec3::new(s.r.x, s.r.y, -0.5 * (low + high));
+            let closing = (v + w.cross(r) - q.unrotate(roller.velocity)).dot(normal);
+            if high > low && closing > 0.0 {
+                let force = s.n * (-RHO_WATER * closing * closing * (high - low));
+                f = add6(&f, &join(force, r.cross(force)));
+            }
+        }
+        f
     }
 
     /// Druck der eigenen Wellen zwischen Konstruktionswasserlinie und wirklicher Oberfläche.

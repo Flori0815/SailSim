@@ -565,6 +565,7 @@ fn main() -> Res<()> {
         Some("motion") => m7::motion()?,
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
+        Some("breakers") => println!("{}", m7::breakers(&m7::yacht("obrigado")?)),
         Some("wave-drag") => polars::wave_drag()?,
         Some("polars") => polars::write()?,
         Some("trim-code0") => code0::trims()?,

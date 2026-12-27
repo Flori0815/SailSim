@@ -284,11 +284,11 @@ Einheit der Tabelle unten. Deshalb entfällt der Term, und die beiden Druckterme
 
 | Wellenlänge m | Kern N/m² | Fernfeld N/m² |
 |--:|--:|--:|
-| 5,4 | 9068 | 5878 |
-| 8,0 | 10672 | 11581 |
-| 10,5 | 7560 | 10035 |
-| 13,1 | 2385 | 3720 |
-| 18,5 | 220 | 423 |
+| 5,4 | 9094 | 5878 |
+| 8,0 | 10749 | 11581 |
+| 10,5 | 7479 | 10035 |
+| 13,1 | 2214 | 3720 |
+| 18,5 | 180 | 423 |
 
 ### Zusatzwiderstand: tiefes Eintauchen
 
@@ -299,59 +299,108 @@ eigener Welle. Es zählt nur der Unterschied zur Konstruktionswasserlinie. Beim 
 (0,82) folgt aus der Zusatzmasse von Capytaine, nicht aus einer Anpassung. Längs wirkt −a w ∂V/∂x (Impuls in ungleichförmiger
 Strömung); im Mittel ist das k/ω_e mal die Verlustleistung, geprüft in `immersion.rs`.
 
+Beim Eintauchen steigt das Wasser neben dem Rumpf hoch und die benetzte Breite wächst schneller als die Tauchtiefe. Der Faktor 1 + ψ
+folgt Kapsenberg (Gl. 6.9 bis 6.11), ohne seine stehende Bugwelle. Ein Keil trifft damit die Formel von Payne auf 10 % (`immersion.rs`).
+
 **Bei hohen Wellen** (5,9 kn, von vorn):
 
 | Welle | Tauchen ohne | mit | Widerstand ohne | mit | Beiwert am Bug |
 |---|--:|--:|--:|--:|--:|
-| 13,5 m lang, 0,26 m hoch | 0,92 | 0,82 | 405 N | 319 N | 0,21 |
-| 13,5 m, 0,50 m | 0,93 | 0,73 | 1216 N | 867 N | 0,20 |
-| 13,5 m, 0,80 m | 1,06 | 0,65 | 2460 N | 1721 N | 0,20 |
-| 18 m, 0,26 m | 1,25 | 1,18 | 163 N | 133 N | 0,17 |
-| 18 m, 0,60 m | 1,21 | 1,06 | 794 N | 558 N | 0,17 |
-| 18 m, 1,00 m | 1,79 | 0,96 | 4531 N | 1297 N | 0,18 |
+| 13,5 m lang, 0,26 m hoch | 1,03 | 0,82 | 528 N | 324 N | 0,18 |
+| 13,5 m, 0,50 m | 0,90 | 0,69 | 1426 N | 784 N | 0,17 |
+| 13,5 m, 0,80 m | 0,67 | 0,58 | 2298 N | 1472 N | 0,18 |
+| 18 m, 0,26 m | 1,45 | 1,29 | 151 N | 104 N | 0,12 |
+| 18 m, 0,60 m | 1,42 | 1,09 | 736 N | 445 N | 0,13 |
+| 18 m, 1,00 m | 1,40 | 0,94 | 1682 N | 1119 N | 0,16 |
 
-Das Aufschaukeln in steilen Wellen ist weg. Der Widerstand wächst langsamer als mit dem Quadrat der Wellenhöhe, bei 13,5 und 18 m Länge
-aber mit dem Quadrat der Wasserhöhe am Bug (bei 27 m nicht: Beiwert 0,08 bis 0,16). Dasselbe maßen Hengelmolen und Wellens (2022) im Tank; eingebaut ist es nicht. Der Zahlenwert ist nicht übertragbar,
-sie schleppten ein schlankes Schiff.
+Der Widerstand wächst langsamer als mit dem Quadrat der Wellenhöhe, bei 13,5 m Länge aber mit dem Quadrat der Wasserhöhe am Bug.
+Dasselbe maßen Hengelmolen und Wellens (2022) im Tank; eingebaut ist es nicht. Der Zahlenwert ist nicht übertragbar, sie schleppten
+ein schlankes Schiff.
+
+### Fahrt in den Wellenkräften
+
+Bis Dezember 2026 kannten Strahlung und Beugung die Fahrt nicht. Jetzt gilt die Streifentheorie mit Fahrt (Bordogna, TU Delft 2013,
+Anhang A.1):
+
+- **Beugung** (`tools/seakeeping.py --speed`): Kraft aus den Potentialen bei der Begegnungsfrequenz statt der Wellenfrequenz, Tabellen
+  für 0 / 1,5 / 3 / 4,5 m/s. Dazu das Moment aus Fahrt mal Impuls.
+- **Strahlung** (`Seakeeping::momentum`): Fahrt mal Impuls des mitbewegten Wassers als Stampf- und Giermoment.
+
+Beide Momente zählen nur für Schwankungen. Der gleichförmige Anteil (über 5 s gefilterte Quer- und Senkrechtgeschwindigkeit) steckt schon
+in den Kräften für glattes Wasser. Ohne diesen Abzug fand das Boot in glattem Wasser kein Gleichgewicht. Aus demselben Grund rechnen die
+beiden Munk-Momente jetzt ohne die Orbitalgeschwindigkeit: Den Anteil der Welle enthält die Beugung, er zählte sonst doppelt.
+
+**Bewegungen gegen den Tank**, Fn 0,325, Modell 43 (breit), vom Diagramm abgelesen (`validation/reference/delft_motions.csv`):
+
+| Wellenlänge/LWL | Tauchen Tank | Simulation | Stampfen Tank | Simulation |
+|--:|--:|--:|--:|--:|
+| 1,17 | 0,61 | 0,30 | 0,34 | 0,27 |
+| 1,32 | 0,88 | 0,53 | 0,47 | 0,38 |
+| 1,46 | 1,09 | 0,76 | 0,56 | 0,47 |
+| 1,75 | 1,19 | 1,13 | 0,59 | 0,56 |
+| 2,05 | 1,22 | 1,30 | 0,56 | 0,56 |
+
+In langen Wellen passt es auf 7 %. In kurzen Wellen taucht die Simulation 30 bis 50 % weniger als das Modell und stampft rund 20 %
+weniger. Ob das am anderen Rumpf liegt oder am Modell, lässt sich hier nicht trennen.
+
+### Brechende Wellen
+
+`breaking.rs`: Ein Kamm bricht, wenn sein Wasser schneller als 0,388 g fällt. Dann läuft auf seiner Vorderseite eine Walze mit der Welle
+mit (Querschnitt π a²/4, Dicke zu Länge 0,11). Trifft sie den Rumpf, verliert sie dort die Geschwindigkeit senkrecht zur Außenhaut.
+Die Häufigkeit am festen Ort trifft die Formel von Srokosz (0,080 gegen 0,082).
+
+`sailsim breakers`, 16 kn Wind, 45°, sechs Seegänge je Zeile, einmal mit und einmal ohne den Stoß:
+
+| Hs / Tp | Hs / Wellenlänge | Treffer je Stunde | größte Längskraft | Unterschied der Fahrt |
+|:-:|--:|--:|--:|--:|
+| 0,5 m / 2,5 s | 0,051 | 610 | 1,9 kN | −0,01 ± 0,01 kn |
+| 1,0 m / 4,0 s | 0,040 | 25 | 6,3 kN | −0,01 ± 0,01 kn |
+| 1,5 m / 4,5 s | 0,047 | 80 | 12,6 kN | −0,05 ± 0,05 kn |
+| 2,0 m / 5,0 s | 0,051 | 110 | 18,1 kN | −0,17 ± 0,12 kn |
+
+Im Mittel kosten Brecher also wenig Fahrt; belegt ist ein Verlust nur schwach, und nur bei hoher, steiler See. Einzelne Stöße sind kräftig.
+Die Schwelle ist unsicher: Im Feld streut sie stark (Guimarães u. a. 2026).
 
 ### Gegen Messungen
 
 Bordogna (TU Delft 2013) schleppte zwei Rümpfe der Delfter Reihe gegen Wellen. R/(ρ g L a²) bei Froude-Zahl
 0,325 (5,9 kn), Werte vom Diagramm abgelesen, nicht zum Anpassen benutzt:
 
-| Wellenlänge/LWL | Tank, breit | Tank, schmal | bis Dezember 2026 | mit eigenen Wellen | und Eintauchen | Energiebilanz |
-|--:|--:|--:|--:|--:|--:|--:|
-| 1,17 | 0,27 | 0,16 | 0,11 | 0,26 | 0,23 | 0,22 |
-| 1,32 | 0,33 | 0,23 | 0,15 | 0,29 | 0,24 | 0,26 |
-| 1,46 | 0,33 | 0,26 | 0,16 | 0,27 | 0,22 | 0,27 |
-| 1,75 | 0,20 | 0,17 | 0,12 | 0,18 | 0,14 | 0,22 |
-| 2,05 | 0,12 | 0,07 | 0,07 | 0,10 | 0,08 | 0,16 |
+| Wellenlänge/LWL | Tank, breit | Tank, schmal | bis Dezember 2026 | mit eigenen Wellen | und Eintauchen | und Fahrt | Energiebilanz |
+|--:|--:|--:|--:|--:|--:|--:|--:|
+| 1,17 | 0,27 | 0,16 | 0,11 | 0,26 | 0,23 | 0,21 | 0,23 |
+| 1,32 | 0,33 | 0,23 | 0,15 | 0,29 | 0,24 | 0,23 | 0,28 |
+| 1,46 | 0,33 | 0,26 | 0,16 | 0,27 | 0,22 | 0,22 | 0,31 |
+| 1,75 | 0,20 | 0,17 | 0,12 | 0,18 | 0,14 | 0,14 | 0,28 |
+| 2,05 | 0,12 | 0,07 | 0,07 | 0,10 | 0,08 | 0,06 | 0,19 |
 
 Die Obrigado liegt in der Breite zwischen beiden Rümpfen, näher am breiten. Sie ist keiner davon, der Vergleich zeigt also
-Größe und Verlauf. Er reicht nur bis 0,18 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel. Bei λ/LWL 1,46 und 1,75 liegt das
-Modell mit Eintauchen 15 bis 18 % unter dem schmalen Rumpf, also eher zu niedrig.
+Größe und Verlauf. Er reicht nur bis 0,18 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel. Ab λ/LWL 1,46 liegt das
+Modell 14 bis 18 % unter dem schmalen Rumpf, also eher zu niedrig. Die Fahrt in den Kräften hat daran nichts verbessert.
 
-**Folge:** Am Wind bei 16 kn kosten Wellen jetzt 8 bis 14 % Fahrt statt 1 bis 3 %, bei 10 kn 22 bis 37 %. Schneller
-wird das Boot am Wind in keinem der gerechneten Seegänge. Bei 10 kn und 1 m Welle streuen die drei Seegänge stark (3,8 ± 0,7 kn).
+**Folge:** Am Wind bei 16 kn kosten Wellen 7 bis 14 % Fahrt, bei 10 kn 21 bis 30 %. Die Fahrt in den Kräften hat das am Wind kaum
+geändert, die Unterschiede zum Stand davor liegen innerhalb der Streuung der Seegänge. Bei 135° stampft das Boot stärker (2,0 bis 3,8°
+statt 1,3 bis 2,6°).
 
 **Offen:**
 
-- Kein Wasseraufwurf nach Wagner beim Aufschlagen, kein Wasser an Deck: Kräfte beim harten Einsetzen sind eher zu klein.
-- Die linearen Kräfte selbst sind weiter ohne Fahrt gerechnet, nur die Wasserhöhe kennt sie.
-- Die stehende Bugwelle in glattem Wasser fehlt in ζ, ebenso Brecher und Gischt.
-- In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−76 N bei 36 m und 1 m Höhe).
+- Kein Wasser an Deck.
+- Die stehende Bugwelle in glattem Wasser fehlt, in ζ und beim Eintauchen.
+- Tauchen in kurzen Wellen (λ/LWL unter 1,5) ist kleiner als im Tank.
+- In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−26 N bei 36 m und 1 m Höhe, −411 N bei 2 m).
 - Für Wellen über 0,4 m Höhe gibt es keinen Vergleich mit einer gemessenen Yacht.
+- Segel und Ruder in schwankender Anströmung sind noch nicht geprüft.
 
 Früher geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche statt zur Bootsachse wirken zu lassen.
 
 ### Annahmen in M7
 
-- Strahlung und Beugung am aufrechten, tief schwimmenden Rumpf ohne Fahrt. Krängung geht nur in die Druckintegration ein.
+- Strahlung und Beugung am aufrechten, tief schwimmenden Rumpf, Fahrt nach Streifentheorie. Krängung geht nur in die Druckintegration ein.
 - Flaches Wasser ändert Wellen und Druck, nicht aber Strahlung und Beugung (Zuordnung über die Wellenlänge).
 - Filterzeit 5 s, Ausblendung über 4,2 rad/s, cos²-Streuung und Übergang der Oberfläche (0,2 m Höhe je Sekunde)
   sind Setzungen.
 - Steuermann ist der einfache Autopilot aus M3, Segel stehen fest. Mit zu viel Tuch läuft das Boot in den Sonnenschuss.
-- Keine Brecher, kein Wasser an Deck.
+- Die Walze eines Brechers ändert die Welle nicht, sie stößt nur. Kein Wasser an Deck.
 
 ## Reffen, Rollen und Code 0
 

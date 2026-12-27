@@ -109,15 +109,18 @@ Ihr eigener Auftrieb beim Krängen und Stampfen ist nicht modelliert.
 `waves.rs`: Summe von Airy-Wellen, η = Σ a cos(k·x − ωt + φ), ω² = g k tanh(k h). Wheeler-Streckung: Die Höhe über
 Grund wird auf die Ruhewassertiefe gestaucht. JONSWAP mit γ = 3,3, 32 Wellen gleicher Energie, Richtungen nach cos².
 
-`seakeeping.rs`, Daten aus `tools/seakeeping.py` (Capytaine, linear, aufrecht, ohne Fahrt, tiefes Wasser, nur Rumpf):
+`seakeeping.rs`, Daten aus `tools/seakeeping.py` (Capytaine, linear, aufrecht, tiefes Wasser, nur Rumpf):
 
 - **Froude-Krylov** kommt aus der Druckintegration bis zur Wellenoberfläche, auch auf Kiel- und Rudervolumen.
 - **Strahlung:** Zusatzmasse bei unendlicher Frequenz, dazu das Gedächtnis als Zustandsraum mit vier komplexen
   Polpaaren für alle sechs Freiheitsgrade (Fehler der Anpassung unter 1 % des Höchstwerts).
-- **Beugung:** Tabelle über Frequenz und Einfallswinkel. Über 4,2 rad/s (Wellen unter 3,5 m) ausgeblendet.
+- **Beugung:** Tabelle über Frequenz, Einfallswinkel und Fahrt, gerechnet bei der Begegnungsfrequenz. Über 4,2 rad/s (Wellen unter 3,5 m) ausgeblendet.
 - **Kiel und Ruder:** Die Streifen fragen die Orbitalgeschwindigkeit ab; dazu Zusatzmasse mal Wasserbeschleunigung.
-- **Fahrtkorrektur:** Geschwindigkeiten im Körpersystem, dazu das Munk-Moment des schwankenden Anstellwinkels.
+- **Fahrtkorrektur:** Geschwindigkeiten im Körpersystem, dazu das Munk-Moment des schwankenden Anstellwinkels
+  und das Moment aus Fahrt mal Impuls des mitbewegten Wassers.
   Die Begegnungsfrequenz ergibt sich im Zeitbereich von selbst.
+- **Eintauchen** (`hull/immersion.rs`): Impuls je Abschnitt an der wirklichen Wasserlinie, mit Wasseraufwurf.
+- **Brecher** (`breaking.rs`): Walze auf der Vorderseite des Kamms, Stoß auf den Rumpf.
 - **Restwiderstand** mit der über 5 s gefilterten Fahrt (Plan 5.2).
 
 Das Wellenfeld wird je Zeitschritt einmal ausgewertet, in Zeitmitte an der vorausgerechneten Lage. Die Hydrostatik

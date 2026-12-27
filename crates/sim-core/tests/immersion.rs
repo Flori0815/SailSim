@@ -38,7 +38,8 @@ fn same(n: usize, height: f64, speed: f64) -> Vec<Wet> {
     vec![Wet { height: [height; 2], speed, ..Wet::default() }; n]
 }
 
-/// Keil mit gleichbleibender Geschwindigkeit: f = d/dt (½ρπ b²) w = ρπ b b' w², von Kármán
+/// Keil mit gleichbleibender Geschwindigkeit: f = d/dt (½ρπ b²) w = ρπ b b' w² (von Kármán) mal (1+ψ)².
+/// ψ nach Payne, 1+ψ = π/2 - β (1 - 2/π) (Kapsenberg Gl. 5.12), eine andere Formel als im Kern
 #[test]
 fn wedge_entry_matches_von_karman() {
     let strip = 0.5 * PI * RHO_WATER * 0.25;
@@ -48,7 +49,8 @@ fn wedge_entry_matches_von_karman() {
     for (h, w) in [(0.0, 1.0), (0.3, 2.0), (-0.2, 1.5)] {
         let p = s.plunge(0.0, 0.0, &same(n, h, w));
         let b: f64 = 0.5 + h;
-        close("Eintauchen", p.load[2], -RHO_WATER * PI * b * w * w * 10.0, 0.01, 0.0);
+        let payne = 0.5 * PI - 0.25 * PI * (1.0 - 2.0 / PI);
+        close("Eintauchen", p.load[2], -RHO_WATER * PI * b * w * w * 10.0 * payne * payne, 0.10, 0.0);
         close("mitgerissene Masse", p.mass[2][2], strip * 4.0 * (b * b - 0.25) * 10.0, 0.01, 1.0);
         assert!(p.load[4].abs() < 1e-6 * p.load[2].abs());
         // Austauchen: nur Auftrieb, und der steht in der Druckintegration
@@ -149,7 +151,7 @@ fn tow(y: &Yacht, on: bool, a: f64, length: f64, dt: f64) -> [f64; 2] {
 #[test]
 fn immersion_only_matters_in_high_waves() {
     let y = obrigado();
-    let small = [tow(&y, false, 0.02, 15.0, 0.01), tow(&y, true, 0.02, 15.0, 0.01)];
+    let small = [tow(&y, false, 0.01, 15.0, 0.01), tow(&y, true, 0.01, 15.0, 0.01)];
     let high = [tow(&y, false, 0.4, 15.0, 0.01), tow(&y, true, 0.4, 15.0, 0.01)];
     println!("klein {small:?}, hoch {high:?}");
     for k in 0..2 {

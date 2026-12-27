@@ -6,6 +6,7 @@
 pub mod aero;
 pub mod boat;
 pub mod body;
+pub mod breaking;
 pub mod control;
 pub mod current;
 pub mod env;

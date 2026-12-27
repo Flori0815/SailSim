@@ -9,7 +9,8 @@
 //! bleibt nach Messungen nur der Auftrieb (ebenda, 5.10). Hier steht nur der Unterschied zur
 //! Konstruktionswasserlinie, deren Zusatzmasse schon im linearen Teil steckt.
 //!
-//! Ohne Wasseraufwurf nach Wagner, also eher zu kleine Kräfte.
+//! Beim Einsetzen steigt das Wasser am Rumpf hoch (Wagner), der Impulsterm wächst mit (1+ψ)²; ψ nach
+//! Kapsenberg Gl. 5.11, 6.9 bis 6.11, ohne die stehende Bugwelle.
 use super::mesh::Mesh;
 use crate::math::*;
 use crate::units::RHO_WATER;
@@ -157,6 +158,16 @@ impl Sections {
         self.factor / (0.5 * PI * RHO_WATER)
     }
 
+    /// Wasserhöhe am Rumpf beim Einsetzen zur Eintauchung ohne Aufwurf, 1+ψ. `slope`, `ahead`: Zuwachs der
+    /// Zusatzmasse je Meter Höhe und je Meter nach hinten
+    fn pile_up(&self, slope: f64, ahead: f64, c: &Section, h: [f64; 2]) -> f64 {
+        // Die Formel gilt für ebene Schnitte ohne die räumliche Minderung
+        let y = RHO_WATER * 0.5 * (c.beam(h[0]).0 + c.beam(h[1]).0) * self.reduction();
+        let cube = |x: f64| x * x * x;
+        let one = |d: f64| if d > 0.0 { 3.0 / cube(1.75 + y / d) } else { 0.0 };
+        1.0 + libm::hypot(one(slope), one(ahead))
+    }
+
     /// `u`: Fahrt längs, `q`: Stampfgeschwindigkeit, Bug hoch positiv
     pub fn plunge(&self, u: f64, q: f64, wet: &[Wet]) -> Plunge {
         let mut out = Plunge::default();
@@ -175,7 +186,8 @@ impl Sections {
             let ahead = ahead / ((hi - lo) as f64 * self.dx);
             // Zuwachs der Zusatzmasse an der Wasserscheibe, die am Rumpf entlangläuft. Schrumpft
             // sie (Austauchen, Heck), löst sich das Wasser und nimmt den Impuls mit
-            let growth = (slope * w.speed - u * ahead).max(0.0);
+            let rise = self.pile_up(slope, -ahead, c, w.height);
+            let growth = (slope * w.speed - u * ahead).max(0.0) * rise * rise;
             // D/Dt der Geschwindigkeit: Scheibe wandert mit u nach hinten, der Hebel wächst
             let f = (-growth * w.speed - a * (q * u - w.water_accel)) * self.dx;
             force += f;

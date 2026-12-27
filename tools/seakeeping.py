@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strahlung und Beugung des Rumpfs mit Capytaine (linear, ohne Fahrt, tiefes Wasser),
+"""Strahlung und Beugung des Rumpfs mit Capytaine (linear, tiefes Wasser),
 angenähert durch ein Zustandsraummodell mit gemeinsamen Polen. Schreibt boats/<name>_seakeeping.csv.
 
     pip install capytaine
@@ -7,6 +7,7 @@ angenähert durch ein Zustandsraummodell mit gemeinsamen Polen. Schreibt boats/<
     python tools/seakeeping.py obrigado
     python tools/seakeeping.py --high obrigado    (nur Dämpfung je Abschnitt bei 5 bis 10 1/s)
     python tools/seakeeping.py --waterline obrigado    (Höhe der eigenen Wellen am Rumpf, ergänzt die Datei)
+    python tools/seakeeping.py --speed obrigado    (Beugungskraft mit Fahrt, ersetzt die Zeilen `diffraction`)
     python tools/seakeeping.py --drift obrigado   (mittlere Kraft ohne Fahrt aus dem Fernfeld, zur Probe)
 
 Achsen der Ausgabe wie im Kern: x vorn, y Steuerbord, z unten, Bezug O.
@@ -381,6 +382,76 @@ def waterline(name):
     path.write_text("\n".join(lines + o) + "\n")
 
 
+def _potentials(w):
+    """Potential am Rumpf je Freiheitsgrad bei Geschwindigkeit eins, Achsen des Kerns"""
+    b, s = _job["b"], _job["s"]
+    out = []
+    for d, f in zip(DOFS, FLIP):
+        q = s.solve(cpt.RadiationProblem(body=b, omega=w, radiating_dof=d, rho=RHO, g=G))
+        # Bewegung mit Ausschlag 1 hat die Geschwindigkeit -iω; bei unendlicher Frequenz führt Capytaine ω als Faktor
+        v = q.potential.value / -1j if np.isinf(w) else q.potential / (-1j * w)
+        out.append(f * v[: b.mesh.nb_faces])
+    return np.array(out)
+
+
+def speed(name):
+    """Beugungskraft am fahrenden Boot nach Salvesen, Tuck und Faltinsen (1970), Form wie bei Bordogna
+    (TU Delft 2013, Anhang A.1): Die Welle trifft mit der Begegnungsfrequenz ω_e auf den Rumpf, das Feld ist
+    sonst wie ohne Fahrt. Kraft = -(∂/∂t - U ∂/∂x) des Impulses P. Über die Länge integriert bleibt
+    iω_e P, dazu das Moment U P_z beim Stampfen und -U P_y beim Gieren. P folgt nach Haskind aus den
+    Potentialen der Strahlung, darum reicht je Frequenz ein Satz davon."""
+    b = body(load(name)[0])
+    with ProcessPoolExecutor(4, initializer=_init, initargs=(name,)) as ex:
+        phi = np.array(list(ex.map(_potentials, [*OMEGA, np.inf])))
+    top = OMEGA[-1]
+    # Probe: Impuls des Tauchens = Zusatzmasse bei unendlicher Frequenz
+    heave = -RHO * (phi[-1, 2] * -b.mesh.faces_normals[:, 2]) @ b.mesh.faces_areas
+    print(f"Zusatzmasse beim Tauchen, unendliche Frequenz: {heave:.6g}")
+
+    def at(w):
+        if w > top:  # das Netz löst kürzere Wellen nicht auf: zwischen dort und unendlich mit 1/ω²
+            f = (top / w) ** 2
+            return f * phi[-2] + (1 - f) * phi[-1]
+        i = np.clip(np.searchsorted(OMEGA, w), 1, len(OMEGA) - 1)
+        f = np.clip((w - OMEGA[i - 1]) / (OMEGA[i] - OMEGA[i - 1]), 0, 1)
+        return (1 - f) * phi[i - 1] + f * phi[i]
+
+    c, n, area = b.mesh.faces_centers, b.mesh.faces_normals, b.mesh.faces_areas
+    D = np.zeros((len(WAVES), len(BETA), len(LINE_SPEED), 6), complex)
+    for i, w in enumerate(WAVES):
+        k = w * w / G
+        for j, beta in enumerate(BETA):
+            d = np.array([np.cos(beta), -np.sin(beta)])
+            flow = G / (1j * w) * k * np.exp(k * c[:, 2] + 1j * k * (c[:, :2] @ d)) * (1j * (n[:, :2] @ d) + n[:, 2])
+            for m, u in enumerate(LINE_SPEED):
+                meet = w - k * u * np.cos(beta)
+                # Überholt das Boot die Welle, dreht das Zeitgesetz um
+                turn = np.conj if meet < 0 else (lambda z: z)
+                # ∫ φ_D n_j = -∫ φ_j v_n; Kraft auf den Rumpf = -∫ p n mit p = ρ (iω_e + U ∂/∂x) φ_D
+                P = RHO * ((turn(at(abs(meet))) * flow) @ area)
+                D[i, j, m] = 1j * meet * P
+                D[i, j, m, 4] += u * P[2]
+                D[i, j, m, 5] -= u * P[1]
+    path = ROOT / f"boats/{name}_seakeeping.csv"
+    lines = path.read_text().splitlines()
+    old = np.array([list(map(float, l.split(",")[2:])) for l in lines if l.startswith("diffraction,")])
+    if old.shape == (len(WAVES), len(BETA) * 12):
+        old = old.reshape(len(WAVES), len(BETA), 6, 2) @ [1, 1j]
+        print("Fahrt null gegen die bisherige Tabelle, größter Fehler je Freiheitsgrad:",
+              np.round(np.abs(D[:, :, 0] - old).max((0, 1)) / np.abs(old).max((0, 1)), 4))
+    for m, u in enumerate(LINE_SPEED):
+        print(f"{u} m/s, Welle 13,1 m von vorn: Tauchen {np.abs(np.array([np.interp(2.17, WAVES, abs(D[:, -1, m, q])) for q in (2, 4)])).round()}")
+    f = lambda v: ",".join(f"{y:.5g}" for y in np.ravel(v))
+    new = ["# diffraction: Fahrten in m/s (speed), Laufrichtung gegen den Bug in Grad (beta; 0 = von achtern, 90 = nach Steuerbord).",
+           "# Zeile ω der Welle, dann je Richtung und Fahrt 6 x (Re, Im) in N/m, N·m/m (tools/seakeeping.py --speed)",
+           "speed," + f(LINE_SPEED), "beta," + f(np.degrees(BETA))]
+    new += [f"diffraction,{w:.6g}," + f(np.stack([D[i].real, D[i].imag], -1)) for i, w in enumerate(WAVES)]
+    skip = ("diffraction,", "# diffraction:", "# Zeile ω", "beta,", "speed,")
+    first = next(i for i, l in enumerate(lines) if l.startswith(skip))
+    kept = [l for l in lines[first:] if not l.startswith(skip)]
+    path.write_text("\n".join(lines[:first] + new + kept) + "\n")
+
+
 def drift(name):
     """Mittlere Kraft gegen Wellen von vorn ohne Fahrt aus der Energie im Fernfeld (Maruo 1960):
     was das Boot streut, fehlt der ankommenden Welle. Unabhängige Probe für den Kern."""
@@ -409,6 +480,9 @@ def drift(name):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--drift"]:
         drift(sys.argv[2])
+        sys.exit()
+    if sys.argv[1:2] == ["--speed"]:
+        speed(sys.argv[2])
         sys.exit()
     if sys.argv[1:2] == ["--waterline"]:
         waterline(sys.argv[2])

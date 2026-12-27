@@ -176,11 +176,16 @@ struct Trip {
     cockpit: f64,
     /// mehr als 45° vom Kurs abgekommen
     broach: bool,
+    /// Brecher, die den Rumpf treffen, je Stunde
+    hits: f64,
+    /// Größte Längskraft eines Brechers, N
+    blow: f64,
 }
 
 /// Drei Minuten unter Segeln mit Autopilot, ausgewertet ab der ersten Minute
-fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface) -> Option<Trip> {
+fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface, breaking: bool) -> Option<Trip> {
     let (mut s, wind) = start(y, tws, twa, sails[0], sails[1]);
+    s.enabled.set(Component::Breaking, breaking);
     s.dt = DT;
     s.state.nu[0] = 2.5;
     s.state.slow[0] = 2.5;
@@ -191,6 +196,8 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
     let (mut m, mut v) = ([0.0; 2], [0.0; 4]);
     let from = |s: &Sim| (s.state.pos.x, s.state.pos.y);
     let (mut origin, mut broach) = ((0.0, 0.0), false);
+    // Treffer mit weniger als 1 s Pause gehören zum selben Kamm
+    let (mut hits, mut blow, mut quiet) = (0, 0.0_f64, 0);
     for i in 0..skip + count {
         s.step(sea, &wind);
         let (vb, w) = split(&s.state.nu);
@@ -208,6 +215,13 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
                 m[k] += x / count as f64;
                 v[k] += x * x / count as f64;
             }
+            let f = s.output(sea, &wind).loads[Component::Breaking as usize];
+            if f.iter().any(|f| *f != 0.0) {
+                hits += usize::from(quiet > 100);
+                quiet = 0;
+                blow = blow.max(f[0].abs());
+            }
+            quiet += 1;
             for k in 0..2 {
                 v[2 + k] += ((up[k] - last[k]) / DT).powi(2) / count as f64;
             }
@@ -223,6 +237,8 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface)
         bow: v[2].sqrt() / sim_core::units::G,
         cockpit: v[3].sqrt() / sim_core::units::G,
         broach,
+        hits: hits as f64 * 3600.0 / (count as f64 * DT),
+        blow,
     })
 }
 
@@ -250,7 +266,7 @@ pub fn motion() -> Res<()> {
         let most = STEEP * sim_core::units::G * tp * tp / (2.0 * PI);
         let sails = if *twa > 100.0 { [1.0, 2.0] } else { [0.75, 1.5] };
         let j = Jonswap { hs: hs.min(most), tp: *tp, gamma: 3.3 };
-        let t = trip(&y, 16.0, *twa, sails, &Waves::sea(&j, from * DEG + PI, 2.0, f64::INFINITY, 32, *seed))?;
+        let t = trip(&y, 16.0, *twa, sails, &Waves::sea(&j, from * DEG + PI, 2.0, f64::INFINITY, 32, *seed), true)?;
         let k = hs / hs.min(most);
         Some([k * t.roll, k * t.pitch, k * t.cockpit * sim_core::units::G])
     });
@@ -279,6 +295,45 @@ pub fn motion() -> Res<()> {
     )?;
     println!("{} Fahrten, {lost} gekentert", runs.len());
     Ok(())
+}
+
+/// Steile See am Wind, mit und ohne den Stoß brechender Wellen
+pub fn breakers(y: &Yacht) -> String {
+    let seas = [(0.5, 2.5), (1.0, 4.0), (1.5, 4.5), (2.0, 5.0)];
+    const SEEDS: u64 = 6;
+    let jobs: Vec<_> = seas
+        .iter()
+        .flat_map(|h| [true, false].map(|b| (*h, b)))
+        .flat_map(|c| (1..=SEEDS).map(move |n| (c, n)))
+        .collect();
+    let trips = parallel(&jobs, |(((hs, tp), breaking), seed)| {
+        let j = Jonswap { hs: *hs, tp: *tp, gamma: 3.3 };
+        trip(y, 16.0, 45.0, [0.7, 1.5], &Waves::sea(&j, 45.0 * DEG + PI, 2.0, f64::INFINITY, 32, *seed), *breaking)
+    });
+    let mut s = String::from(
+        "\n## Brechende Wellen\n\n16 kn, 45°, je Zeile sechs Seegänge zu zwei Minuten, einmal mit und einmal ohne den Stoß der Brecher. \
+         Unterschied der Fahrt als Mittel der Paare mit Standardfehler.\n\n\
+         | Hs m / Tp s | Hs / Wellenlänge | Brecher am Rumpf je Stunde | größte Längskraft N | Fahrt ohne kn | Fahrt mit kn | Unterschied kn |\n\
+         |:-:|--:|--:|--:|--:|--:|--:|\n",
+    );
+    for ((hs, tp), t) in seas.iter().zip(trips.chunks(2 * SEEDS as usize)) {
+        let (with, without) = t.split_at(SEEDS as usize);
+        let pairs: Vec<_> = with.iter().flatten().zip(without.iter().flatten()).collect();
+        let n = pairs.len() as f64;
+        let mean = |f: &dyn Fn(&(&Trip, &Trip)) -> f64| pairs.iter().map(f).sum::<f64>() / n;
+        let d = mean(&|p| p.0.speed - p.1.speed);
+        let error = (mean(&|p| (p.0.speed - p.1.speed - d).powi(2)) / (n - 1.0)).sqrt();
+        let _ = writeln!(
+            s,
+            "| {hs} / {tp} | {:.3} | {:.0} | {:.0} | {:.2} | {:.2} | {d:+.2} ± {error:.2} |",
+            hs / (sim_core::units::G * tp * tp / (2.0 * PI)),
+            mean(&|p| p.0.hits),
+            with.iter().flatten().map(|t| t.blow).fold(0.0, f64::max),
+            mean(&|p| p.1.speed),
+            mean(&|p| p.0.speed),
+        );
+    }
+    s
 }
 
 /// Schleppversuche: gegen die Energiebilanz und gegen Messungen
@@ -334,7 +389,7 @@ pub fn towing(y: &Yacht) -> Res<String> {
         y.boat.hull.bwl / l
     );
     let unit = sim_core::units::RHO_WATER * 9.81 * l * a * a;
-    for (r, t) in table.iter().zip(runs) {
+    for (r, t) in table.iter().zip(&runs) {
         let p: Vec<String> = (0..5).map(|k| format!("{:.2}", (t.parts[k] - still.parts[k]) / unit)).collect();
         let _ = writeln!(
             s,
@@ -346,6 +401,16 @@ pub fn towing(y: &Yacht) -> Res<String> {
             p.join(" | "),
             t.energy / unit
         );
+    }
+
+    let _ = write!(
+        s,
+        "\nBewegungen dazu, Modell 43 (breit): Tauchen je Amplitude, Stampfwinkel mal LWL/(2π a).\n\n\
+         | Wellenlänge/LWL | Tauchen Tank | Simulation | Stampfen Tank | Simulation |\n|--:|--:|--:|--:|--:|\n"
+    );
+    for (r, t) in csv("validation/reference/delft_motions.csv")?.iter().zip(&runs) {
+        let _ =
+            writeln!(s, "| {} | {:.2} | **{:.2}** | {:.2} | **{:.2}** |", r[0], r[1], t.heave, r[2], t.pitch / r[0]);
     }
 
     // --- Hohe Wellen
@@ -449,14 +514,14 @@ pub fn report(out: Option<&String>) -> Res<()> {
     let jobs: Vec<_> = rows.iter().flat_map(|r| (1..=seeds(r.1 .0)).map(move |n| (*r, n))).collect();
     let trips = parallel(&jobs, |(((tws, twa, sails), (hs, tp), depth), seed)| {
         let j = Jonswap { hs: *hs, tp: *tp, gamma: 3.3 };
-        trip(&y, *tws, *twa, *sails, &Waves::sea(&j, twa * DEG + PI, 2.0, *depth, 32, *seed))
+        trip(&y, *tws, *twa, *sails, &Waves::sea(&j, twa * DEG + PI, 2.0, *depth, 32, *seed), true)
     });
     s.push_str(
         "\n## Unter Segeln\n\nWindsee aus der Windrichtung (JONSWAP, 32 Wellen, Streuung cos²), Autopilot, ORC-Segel mit festem Trimm. \
          Je Zeile drei verschiedene Seegänge zu zwei Minuten; Fahrt als Mittel mit Spanne, Schwankungen als Standardabweichung. \
          Sonnenschuss: mehr als 45° vom Kurs abgekommen.\n\n\
-         | TWS kn | TWA | flat / RED | Hs m / Tp s | Fahrt kn | gegen ruhig % | Rollen ° | Stampfen ° | Bug g | Sonnenschüsse |\n\
-         |--:|--:|:-:|:-:|--:|--:|--:|--:|--:|--:|\n",
+         | TWS kn | TWA | flat / RED | Hs m / Tp s | Fahrt kn | gegen ruhig % | Rollen ° | Stampfen ° | Bug g | Brecher/h | Sonnenschüsse |\n\
+         |--:|--:|:-:|:-:|--:|--:|--:|--:|--:|--:|--:|\n",
     );
     let mut trips = trips.into_iter();
     let mut calm = vec![];
@@ -477,13 +542,14 @@ pub fn report(out: Option<&String>) -> Res<()> {
         };
         let _ = writeln!(
             s,
-            "| {tws} | {twa} | {} / {} | {sea} | {v:.2} ± {range:.2} | {:+.1} | {:.1} | {:.1} | {:.2} | {}{} |",
+            "| {tws} | {twa} | {} / {} | {sea} | {v:.2} ± {range:.2} | {:+.1} | {:.1} | {:.1} | {:.2} | {:.0} | {}{} |",
             sails[0],
             sails[1],
             100.0 * (v / base - 1.0),
             mean(|t| t.roll),
             mean(|t| t.pitch),
             mean(|t| t.bow),
+            mean(|t| t.hits),
             t.iter().filter(|t| t.broach).count(),
             if t.len() < n { format!(", {} gekentert", n - t.len()) } else { String::new() }
         );

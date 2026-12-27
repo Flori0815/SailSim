@@ -3,6 +3,7 @@ use crate::aero::orc::{Aero, AeroForces};
 use crate::aero::strips::{Rig, SailGamma, SailSet, SailTrim, Sails, N_SAIL, SAILS};
 use crate::boat::Boat;
 use crate::body::*;
+use crate::breaking::{roller, Roller};
 use crate::control::{autopilot, ideal_helm_yaw_rate};
 use crate::env::{WaterSurface, WindField, Z_REF};
 use crate::foil::polar::Polar;
@@ -75,15 +76,17 @@ pub enum Component {
     WaveDrag,
     OwnWaves,
     Immersion,
+    Breaking,
 }
 
-pub const N_COMP: usize = 25;
+pub const N_COMP: usize = 26;
 
 /// Wellen über einen Zeitschritt gehalten: an den Ecken des Netzes und an der Wasserlinie
 struct Field {
     mesh: Vec<(f64, f64)>,
     levels: Vec<Level>,
     sections: Vec<SectionWave>,
+    rollers: Vec<Roller>,
 }
 
 /// Ankommende Welle an einem Rumpfabschnitt
@@ -129,6 +132,7 @@ impl Component {
         Self::WaveDrag,
         Self::OwnWaves,
         Self::Immersion,
+        Self::Breaking,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -157,6 +161,7 @@ impl Component {
             Self::WaveDrag => "Zusatzwiderstand Seegang (nur Polaren)",
             Self::OwnWaves => "Eigene Wellen an der Wasserlinie",
             Self::Immersion => "Tiefes Eintauchen",
+            Self::Breaking => "Brechende Wellen",
         }
     }
 }
@@ -269,6 +274,15 @@ impl Yacht {
         self.damping = [0.0; 2];
         self.sea = Some(sea);
         Ok(self)
+    }
+
+    fn rollers(&self, water: &impl WaterSurface, pos: Vec3, q: Quat, t: f64) -> Vec<Roller> {
+        let Some(sea) = &self.sea else { return vec![] };
+        let at = |r: Vec3| {
+            let p = pos + q.rotate(r);
+            roller(water.components(), p.x, p.y, t)
+        };
+        sea.waterline_points().map(at).collect()
     }
 
     fn section_waves(&self, water: &impl WaterSurface, pos: Vec3, q: Quat, t: f64) -> Vec<SectionWave> {
@@ -485,7 +499,7 @@ pub struct Output {
     pub sail_rate: SailGamma,
     pub boom_rate: [f64; SAILS],
     pub memory_rate: Memory,
-    pub slow_rate: [f64; 2],
+    pub slow_rate: [f64; 3],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -546,6 +560,7 @@ impl Sim {
                     mesh: f.mesh.wave_field(mid, q, water, t),
                     levels: levels.unwrap_or_default(),
                     sections: self.yacht.section_waves(water, mid, q, t),
+                    rollers: self.yacht.rollers(water, mid, q, t),
                 })
             }
             _ => None,
@@ -721,7 +736,9 @@ impl Sim {
         // an der Wasseroberfläche heben sich Rumpf und Spiegelbild auf.
         let hull_munk = {
             let a = &y.hull_added_mass;
-            let n = -(a[1][1] - a[0][0]) * v_rel.dot(fwd) * v_rel.dot(stb);
+            // Mit Seegangsdaten enthält die Beugung schon den Anteil der Welle
+            let v = if y.sea.is_some() { level(v_world) } else { v_rel };
+            let n = -(a[1][1] - a[0][0]) * v.dot(fwd) * v.dot(stb);
             s.q.unrotate(Vec3::Z * n)
         };
         // Crew wechselt die Seite, während der Bug durch den Wind geht: unter 20°
@@ -806,13 +823,18 @@ impl Sim {
                 s.q.unrotate(stb * (-y.damping[1] * pitch_rate)),
             );
         }
-        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 2]);
+        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 3]);
         let mut plunge = Plunge::default();
         if let Some(sea) = &y.sea {
             let (radiated, rate) = sea.radiation(&s.memory, &s.nu);
+            // Impuls quer zur Fahrt: Moment wie das Munk-Moment, hier für den Teil mit Gedächtnis. Der
+            // stationäre Anteil steckt in den Kräften für glattes Wasser
+            let along = sea.momentum(&s.memory);
             loads[Component::Radiation as usize] = radiated;
+            loads[Component::Radiation as usize][4] += s.slow[0] * (along[2] - sea.still(2) * s.slow[1]);
+            loads[Component::Radiation as usize][5] -= s.slow[0] * (along[1] - sea.still(1) * s.slow[2]);
             memory_rate = rate;
-            let mut f = sea.diffraction(water.components(), s.pos.x, s.pos.y, yaw, t);
+            let mut f = sea.diffraction(water.components(), (s.pos.x, s.pos.y, yaw), s.slow[0], t);
             // Kiel und Ruder: Zusatzmasse mal Beschleunigung des Wassers. Den Druck auf
             // ihr Volumen enthält schon die Druckintegration.
             for (r, m) in y.foil_mass {
@@ -821,25 +843,22 @@ impl Sim {
                 f = add6(&f, &join(side, r.cross(side)));
             }
             loads[Component::Diffraction as usize] = f;
-            let (now_levels, now_sections);
-            let (levels, waves) = match field {
-                Some(w) => (&w.levels, &w.sections),
+            let (now_levels, now_sections, now_rollers);
+            let (levels, waves, rollers) = match field {
+                Some(w) => (&w.levels, &w.sections, &w.rollers),
                 None => {
                     now_levels = sea.levels(water, s.pos, s.q, s.slow[0], t);
                     now_sections = y.section_waves(water, s.pos, s.q, t);
-                    (&now_levels, &now_sections)
+                    now_rollers = y.rollers(water, s.pos, s.q, t);
+                    (&now_levels, &now_sections, &now_rollers)
                 }
             };
             let own = sea.own(levels, &s.memory, s.slow[0]);
             loads[Component::OwnWaves as usize] = sea.waterline(s.pos, s.q, levels, &own);
+            loads[Component::Breaking as usize] = sea.rollers(s.pos, s.q, &s.nu, levels, &own, rollers);
             // Munk-Moment des schwankenden Anstellwinkels. Stationär hebt es die Spiegelung
-            // an der Oberfläche auf. Anströmung gemittelt über zwei Punkte des Rumpfs.
-            let quarter = 0.25 * y.boat.hull.lwl;
-            let orbital = [quarter, -quarter]
-                .map(|x| water.velocity(s.pos + s.q.rotate(Vec3::new(x, 0.0, 0.5 * y.boat.hull.tc)), t))
-                .iter()
-                .fold(Vec3::ZERO, |a, b| a + *b * 0.5);
-            let w = v_body.z - s.q.unrotate(orbital).z;
+            // an der Oberfläche auf. Den Anteil der Welle enthält die Beugung.
+            let w = v_body.z;
             let a = &sea.added_mass;
             // In unbegrenztem Wasser hebt der Drehimpuls m_z q w die Längskraft der mitdrehenden
             // Zusatzmasse im Mittel genau auf. An der Oberfläche leistet das die Strömung am
@@ -849,7 +868,7 @@ impl Sim {
                 loads[Component::OwnWaves as usize][0] += a[2][2] * w_body.y * v_body.z;
             }
             loads[Component::Munk as usize][4] += (a[2][2] - a[0][0]) * v_body.x * (w - s.slow[1]);
-            slow_rate = [(speed - s.slow[0]) / SLOW, (w - s.slow[1]) / SLOW];
+            slow_rate = [(speed - s.slow[0]) / SLOW, (w - s.slow[1]) / SLOW, (v_body.y - s.slow[2]) / SLOW];
             if let Some(sections) = &y.sections {
                 let up = s.q.unrotate(Vec3::Z);
                 let flow: Vec<f64> = waves.iter().map(|e| s.q.unrotate(e.velocity).z).collect();
