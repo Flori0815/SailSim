@@ -136,3 +136,36 @@ fn steady_motion_lifts_no_water() {
     }
     assert!(s.radiated(&x, 3.0).iter().all(|z| z.abs() < 1e-9), "{:?}", s.radiated(&x, 3.0));
 }
+
+/// In glattem Wasser schaukelt sich das Boot bei keiner Fahrt auf: Tauchen und Stampfen nach dem Loslassen
+#[test]
+fn boat_calms_down_at_every_speed() {
+    use Component::*;
+    let y = obrigado();
+    std::thread::scope(|scope| {
+        // Bis 9 kn reichen die Tabellen. Bei 10 kn klingt es langsamer ab, darf aber nicht wachsen
+        for (speed, rest) in [(3.0, 0.05), (4.0, 0.05), (4.6, 0.05), (5.2, 0.25)] {
+            let y = &y;
+            scope.spawn(move || {
+                let mut s = Sim::new(y.clone(), SimState::at_rest(), 0.01);
+                for c in Component::ALL {
+                    let on = [Hydrostatics, Weight, Radiation, Diffraction, OwnWaves, Immersion, Munk].contains(&c);
+                    s.enabled.set(c, on);
+                }
+                s.locks.yaw = true;
+                (s.state.nu[0], s.state.slow[0]) = (speed, speed);
+                let mut range = [[f64::MAX, f64::MIN]; 2];
+                for i in 0..4000 {
+                    s.step(&FlatWater, &LogWind::from_twa(0.0, 0.0));
+                    s.state.nu[0] = speed;
+                    [1, 3, 5].iter().for_each(|j| s.state.nu[*j] = 0.0);
+                    let (r, p) = (&mut range[usize::from(i >= 3000)], s.state.q.to_euler().1);
+                    *r = [r[0].min(p), r[1].max(p)];
+                }
+                let [first, last] = range.map(|r| r[1] - r[0]);
+                println!("{speed} m/s: Stampfen anfangs {:.2}°, nach 30 s {:.3}°", first / DEG, last / DEG);
+                assert!(last < rest * first, "{speed} m/s: {last} von {first}");
+            });
+        }
+    });
+}

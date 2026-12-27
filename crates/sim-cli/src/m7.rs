@@ -261,10 +261,15 @@ pub fn motion() -> Res<()> {
             }
         }
     }
-    // Ein Reff bei 16 kn wie im Bericht: Die Segel dämpfen das Rollen, das Tuch dafür ist typisch
+    // Ein Reff bei 16 kn: Die Segel dämpfen das Rollen, das Tuch dafür ist typisch. Am Wind so getrimmt, dass
+    // das Boot in glattem Wasser unter den 25° der Segelwahl bleibt (23°)
     let runs = parallel(&jobs, |(hs, tp, (from, twa), seed)| {
         let most = STEEP * sim_core::units::G * tp * tp / (2.0 * PI);
-        let sails = if *twa > 100.0 { [1.0, 2.0] } else { [0.75, 1.5] };
+        let sails = match *twa {
+            a if a > 100.0 => [1.0, 2.0],
+            a if a > 60.0 => [0.75, 1.5],
+            _ => [0.65, 1.5],
+        };
         let j = Jonswap { hs: hs.min(most), tp: *tp, gamma: 3.3 };
         let t = trip(&y, 16.0, *twa, sails, &Waves::sea(&j, from * DEG + PI, 2.0, f64::INFINITY, 32, *seed), true)?;
         let k = hs / hs.min(most);

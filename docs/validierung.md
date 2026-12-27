@@ -306,12 +306,12 @@ folgt Kapsenberg (Gl. 6.9 bis 6.11), ohne seine stehende Bugwelle. Ein Keil trif
 
 | Welle | Tauchen ohne | mit | Widerstand ohne | mit | Beiwert am Bug |
 |---|--:|--:|--:|--:|--:|
-| 13,5 m lang, 0,26 m hoch | 1,03 | 0,82 | 528 N | 324 N | 0,18 |
-| 13,5 m, 0,50 m | 0,90 | 0,69 | 1426 N | 784 N | 0,17 |
-| 13,5 m, 0,80 m | 0,67 | 0,58 | 2298 N | 1472 N | 0,18 |
-| 18 m, 0,26 m | 1,45 | 1,29 | 151 N | 104 N | 0,12 |
-| 18 m, 0,60 m | 1,42 | 1,09 | 736 N | 445 N | 0,13 |
-| 18 m, 1,00 m | 1,40 | 0,94 | 1682 N | 1119 N | 0,16 |
+| 13,5 m lang, 0,26 m hoch | 0,96 | 0,80 | 479 N | 312 N | 0,19 |
+| 13,5 m, 0,50 m | 0,86 | 0,68 | 1335 N | 766 N | 0,18 |
+| 13,5 m, 0,80 m | 0,69 | 0,57 | 2301 N | 1445 N | 0,18 |
+| 18 m, 0,26 m | 1,42 | 1,26 | 180 N | 120 N | 0,14 |
+| 18 m, 0,60 m | 1,41 | 1,07 | 850 N | 470 N | 0,14 |
+| 18 m, 1,00 m | 1,46 | 0,93 | 2967 N | 1131 N | 0,17 |
 
 Der Widerstand wächst langsamer als mit dem Quadrat der Wellenhöhe, bei 13,5 m Länge aber mit dem Quadrat der Wasserhöhe am Bug.
 Dasselbe maßen Hengelmolen und Wellens (2022) im Tank; eingebaut ist es nicht. Der Zahlenwert ist nicht übertragbar, sie schleppten
@@ -326,21 +326,27 @@ Anhang A.1):
   für 0 / 1,5 / 3 / 4,5 m/s. Dazu das Moment aus Fahrt mal Impuls.
 - **Strahlung** (`Seakeeping::momentum`): Fahrt mal Impuls des mitbewegten Wassers als Stampf- und Giermoment.
 
-Beide Momente zählen nur für Schwankungen. Der gleichförmige Anteil (über 5 s gefilterte Quer- und Senkrechtgeschwindigkeit) steckt schon
-in den Kräften für glattes Wasser. Ohne diesen Abzug fand das Boot in glattem Wasser kein Gleichgewicht. Aus demselben Grund rechnen die
-beiden Munk-Momente jetzt ohne die Orbitalgeschwindigkeit: Den Anteil der Welle enthält die Beugung, er zählte sonst doppelt.
+Beide Momente zählen nur für schnelle Schwankungen. Die Streifentheorie setzt Schwingungen voraus, die schnell sind gegen Fahrt durch
+Länge. Gleichförmig gibt es diese Momente nicht, dort stecken sie in den Kräften für glattes Wasser. Die langsame Bewegung gegen das
+Wasser wird deshalb abgezogen, geglättet über die Zeit, in der das Wasser an der halben Wasserlinie vorbeiströmt (`PASSING` in
+`sim.rs`, Setzung). Die beiden Munk-Momente rechnen jetzt ohne die Orbitalgeschwindigkeit: Den Anteil der Welle enthält die Beugung,
+er zählte sonst doppelt.
+
+Mit einer festen Glättung über 5 s schaukelte sich das Boot ab 8,7 kn in glattem Wasser von selbst auf, mit 7 bis 9 s Periode, und der
+Zusatzwiderstand bei 9 kn war um ein Vielfaches zu groß. Die Grenze ist nach dieser Überlegung gesetzt, nicht am Tank: Ohne
+sie läge das Stampfen näher an den Messwerten (0,56 statt 0,52 bei λ/LWL 2,05). `boat_calms_down_at_every_speed` prüft, dass nichts wächst.
 
 **Bewegungen gegen den Tank**, Fn 0,325, Modell 43 (breit), vom Diagramm abgelesen (`validation/reference/delft_motions.csv`):
 
 | Wellenlänge/LWL | Tauchen Tank | Simulation | Stampfen Tank | Simulation |
 |--:|--:|--:|--:|--:|
-| 1,17 | 0,61 | 0,30 | 0,34 | 0,27 |
-| 1,32 | 0,88 | 0,53 | 0,47 | 0,38 |
-| 1,46 | 1,09 | 0,76 | 0,56 | 0,47 |
-| 1,75 | 1,19 | 1,13 | 0,59 | 0,56 |
-| 2,05 | 1,22 | 1,30 | 0,56 | 0,56 |
+| 1,17 | 0,61 | 0,30 | 0,34 | 0,26 |
+| 1,32 | 0,88 | 0,52 | 0,47 | 0,36 |
+| 1,46 | 1,09 | 0,74 | 0,56 | 0,44 |
+| 1,75 | 1,19 | 1,10 | 0,59 | 0,52 |
+| 2,05 | 1,22 | 1,28 | 0,56 | 0,52 |
 
-In langen Wellen passt es auf 7 %. In kurzen Wellen taucht die Simulation 30 bis 50 % weniger als das Modell und stampft rund 20 %
+In langen Wellen passt es auf 12 %. In kurzen Wellen taucht die Simulation 30 bis 50 % weniger als das Modell und stampft rund 23 %
 weniger. Ob das am anderen Rumpf liegt oder am Modell, lässt sich hier nicht trennen.
 
 ### Brechende Wellen
@@ -368,15 +374,15 @@ Bordogna (TU Delft 2013) schleppte zwei Rümpfe der Delfter Reihe gegen Wellen. 
 
 | Wellenlänge/LWL | Tank, breit | Tank, schmal | bis Dezember 2026 | mit eigenen Wellen | und Eintauchen | und Fahrt | Energiebilanz |
 |--:|--:|--:|--:|--:|--:|--:|--:|
-| 1,17 | 0,27 | 0,16 | 0,11 | 0,26 | 0,23 | 0,21 | 0,23 |
-| 1,32 | 0,33 | 0,23 | 0,15 | 0,29 | 0,24 | 0,23 | 0,28 |
-| 1,46 | 0,33 | 0,26 | 0,16 | 0,27 | 0,22 | 0,22 | 0,31 |
-| 1,75 | 0,20 | 0,17 | 0,12 | 0,18 | 0,14 | 0,14 | 0,28 |
-| 2,05 | 0,12 | 0,07 | 0,07 | 0,10 | 0,08 | 0,06 | 0,19 |
+| 1,17 | 0,27 | 0,16 | 0,11 | 0,26 | 0,23 | 0,21 | 0,22 |
+| 1,32 | 0,33 | 0,23 | 0,15 | 0,29 | 0,24 | 0,22 | 0,27 |
+| 1,46 | 0,33 | 0,26 | 0,16 | 0,27 | 0,22 | 0,21 | 0,28 |
+| 1,75 | 0,20 | 0,17 | 0,12 | 0,18 | 0,14 | 0,14 | 0,25 |
+| 2,05 | 0,12 | 0,07 | 0,07 | 0,10 | 0,08 | 0,07 | 0,19 |
 
 Die Obrigado liegt in der Breite zwischen beiden Rümpfen, näher am breiten. Sie ist keiner davon, der Vergleich zeigt also
-Größe und Verlauf. Er reicht nur bis 0,18 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel. Ab λ/LWL 1,46 liegt das
-Modell 14 bis 18 % unter dem schmalen Rumpf, also eher zu niedrig. Die Fahrt in den Kräften hat daran nichts verbessert.
+Größe und Verlauf. Er reicht nur bis 0,18 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel. Bei λ/LWL 1,46 und 1,75 liegt das
+Modell 18 bis 19 % unter dem schmalen Rumpf, also eher zu niedrig. Die Fahrt in den Kräften hat daran nichts verbessert.
 
 **Folge:** Am Wind bei 16 kn kosten Wellen 7 bis 14 % Fahrt, bei 10 kn 21 bis 30 %. Die Fahrt in den Kräften hat das am Wind kaum
 geändert, die Unterschiede zum Stand davor liegen innerhalb der Streuung der Seegänge. Bei 135° stampft das Boot stärker (2,0 bis 3,8°
@@ -387,7 +393,7 @@ statt 1,3 bis 2,6°).
 - Kein Wasser an Deck.
 - Die stehende Bugwelle in glattem Wasser fehlt, in ζ und beim Eintauchen.
 - Tauchen in kurzen Wellen (λ/LWL unter 1,5) ist kleiner als im Tank.
-- In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−26 N bei 36 m und 1 m Höhe, −411 N bei 2 m).
+- In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−38 N bei 36 m und 1 m Höhe, −155 N bei 2 m).
 - Für Wellen über 0,4 m Höhe gibt es keinen Vergleich mit einer gemessenen Yacht.
 - Segel und Ruder in schwankender Anströmung sind noch nicht geprüft.
 

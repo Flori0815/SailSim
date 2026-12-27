@@ -2,6 +2,7 @@
 mod common;
 use common::*;
 use sim_core::breaking::*;
+use sim_core::env::WaterSurface;
 use sim_core::math::*;
 use sim_core::seakeeping::*;
 use sim_core::units::{G, RHO_WATER};
@@ -141,4 +142,23 @@ fn rollers_push_with_the_wave() {
     assert!(beam[1] > 0.0 && beam[1] > 5.0 * beam[0].abs());
     // Läuft die Walze so schnell wie das Boot, stößt sie nicht
     assert_eq!(hit(Vec3::new(3.0, 0.0, 0.0), 3.0), [0.0; 6]);
+}
+
+/// Sehr lange Welle von der Seite: Schwingt das Boot mit dem Wasser, gibt es kein Giermoment. Die Beugung
+/// liefert dafür +U A22 v des Wassers, das Gegenstück zum Munk-Moment -U A22 v des Boots
+#[test]
+fn yaw_moment_follows_the_relative_flow_in_long_waves() {
+    let s = sea();
+    let w = Waves::regular(1.0, 150.0, 0.5 * PI, DEEP);
+    let omega = w.waves[0].omega;
+    let a = s.coefficients(omega).0;
+    for speed in [1.5, 3.0] {
+        for t in [0.0, 0.25, 0.5, 0.75].map(|x| x * 2.0 * PI / omega) {
+            let yaw = |u| s.diffraction(&w.waves, (0.0, 0.0, 0.0), u, t)[5];
+            let got = yaw(speed) - yaw(0.0);
+            let v = w.velocity(Vec3::new(0.0, 0.0, 0.0), t).y;
+            println!("U {speed} v {v:.2}: {got:.0} gegen {:.0}", speed * a[1][1] * v);
+            close("Giermoment", got, speed * a[1][1] * v, 0.15, 0.05 * speed * a[1][1] * omega);
+        }
+    }
 }

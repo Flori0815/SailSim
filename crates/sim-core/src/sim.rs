@@ -42,6 +42,10 @@ const TRACK_SPEED: f64 = 1.0;
 /// Orbitalbewegung (Plan 5.2). Setzung: etwa eine lange Begegnungsperiode; ohne Wirkung in
 /// ruhigem Wasser im Gleichgewicht.
 const SLOW: f64 = 5.0;
+/// Die Momente aus Fahrt mal Impuls stammen aus der Streifentheorie. Sie gilt für Schwingungen, die schnell sind
+/// gegen Fahrt durch Länge; gleichförmig gibt es diese Momente nicht. Grenze zwischen beidem: das Wasser strömt an
+/// diesem Teil der Wasserlinie vorbei. Setzung, siehe docs/validierung.md.
+const PASSING: f64 = 0.5;
 
 fn smoothstep(x: f64) -> f64 {
     let x = x.clamp(0.0, 1.0);
@@ -499,7 +503,7 @@ pub struct Output {
     pub sail_rate: SailGamma,
     pub boom_rate: [f64; SAILS],
     pub memory_rate: Memory,
-    pub slow_rate: [f64; 3],
+    pub slow_rate: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -823,7 +827,7 @@ impl Sim {
                 s.q.unrotate(stb * (-y.damping[1] * pitch_rate)),
             );
         }
-        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 3]);
+        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 4]);
         let mut plunge = Plunge::default();
         if let Some(sea) = &y.sea {
             let (radiated, rate) = sea.radiation(&s.memory, &s.nu);
@@ -831,7 +835,7 @@ impl Sim {
             // stationäre Anteil steckt in den Kräften für glattes Wasser
             let along = sea.momentum(&s.memory);
             loads[Component::Radiation as usize] = radiated;
-            loads[Component::Radiation as usize][4] += s.slow[0] * (along[2] - sea.still(2) * s.slow[1]);
+            loads[Component::Radiation as usize][4] += s.slow[0] * (along[2] - sea.still(2) * s.slow[3]);
             loads[Component::Radiation as usize][5] -= s.slow[0] * (along[1] - sea.still(1) * s.slow[2]);
             memory_rate = rate;
             let mut f = sea.diffraction(water.components(), (s.pos.x, s.pos.y, yaw), s.slow[0], t);
@@ -867,8 +871,21 @@ impl Sim {
             if sea.has_waterline() {
                 loads[Component::OwnWaves as usize][0] += a[2][2] * w_body.y * v_body.z;
             }
-            loads[Component::Munk as usize][4] += (a[2][2] - a[0][0]) * v_body.x * (w - s.slow[1]);
-            slow_rate = [(speed - s.slow[0]) / SLOW, (w - s.slow[1]) / SLOW, (v_body.y - s.slow[2]) / SLOW];
+            loads[Component::Munk as usize][4] += (a[2][2] - a[0][0]) * v_body.x * (w - s.slow[3]);
+            // Gegen das Wasser: In langen Wellen heben sich die Anteile von Boot und Welle auf
+            let lwl = y.boat.hull.lwl;
+            let orbital = [0.25 * lwl, -0.25 * lwl]
+                .map(|x| water.velocity(s.pos + s.q.rotate(Vec3::new(x, 0.0, 0.5 * y.boat.hull.tc)), t))
+                .iter()
+                .fold(Vec3::ZERO, |a, b| a + *b * 0.5);
+            let rel = v_body - s.q.unrotate(orbital);
+            let pass = s.slow[0].max(0.0) / (PASSING * lwl);
+            slow_rate = [
+                (speed - s.slow[0]) / SLOW,
+                (w - s.slow[1]) / SLOW,
+                (rel.y - s.slow[2]) * pass,
+                (rel.z - s.slow[3]) * pass,
+            ];
             if let Some(sections) = &y.sections {
                 let up = s.q.unrotate(Vec3::Z);
                 let flow: Vec<f64> = waves.iter().map(|e| s.q.unrotate(e.velocity).z).collect();

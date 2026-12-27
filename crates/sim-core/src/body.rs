@@ -24,8 +24,9 @@ pub struct State {
     pub boom: [f64; SAILS],
     /// Gedächtnis der abgestrahlten Wellen (M7)
     pub memory: Memory,
-    /// Geglättet für Seegang: Fahrt durchs Wasser, Senkrecht- und Quergeschwindigkeit im Körper, m/s
-    pub slow: [f64; 3],
+    /// Geglättet für Seegang: Fahrt durchs Wasser, Senkrechtgeschwindigkeit im Körper, dazu Quer- und
+    /// Senkrechtgeschwindigkeit gegen das Wasser, m/s
+    pub slow: [f64; 4],
 }
 
 impl Default for State {
@@ -40,7 +41,7 @@ impl Default for State {
             sails: [0.0; N_SAIL],
             boom: [0.0; SAILS],
             memory: [0.0; N_MEMORY],
-            slow: [0.0; 3],
+            slow: [0.0; 4],
         }
     }
 }
@@ -56,7 +57,7 @@ pub struct Derivative {
     pub sails: SailGamma,
     pub boom: [f64; SAILS],
     pub memory: Memory,
-    pub slow: [f64; 3],
+    pub slow: [f64; 4],
 }
 
 impl State {
@@ -72,7 +73,7 @@ impl State {
             sails: [0.0; N_SAIL],
             boom: [0.0; SAILS],
             memory: [0.0; N_MEMORY],
-            slow: [0.0; 3],
+            slow: [0.0; 4],
         }
     }
     fn advance(&self, k: f64, d: &Derivative) -> Self {
