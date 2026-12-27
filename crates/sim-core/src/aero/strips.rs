@@ -301,6 +301,8 @@ impl Sails {
     ) -> SailLoads {
         let mut out = SailLoads { load: [[0.0; 6]; SAILS], gamma_rate: [0.0; N_SAIL], boom_rate: [0.0; SAILS] };
         let angles = chord_angles(&rig.strips, boom, trim, &flow);
+        // Druck quer zur Sehne je Segel und Staudruck mal Fläche
+        let mut press = [[0.0; 2]; SAILS];
         for (i, s) in rig.strips.iter().enumerate() {
             let sail = i / PER_SAIL;
             if !rig.on[sail] {
@@ -337,6 +339,9 @@ impl Sails {
             let lift = RHO_AIR * gamma[i] * s.dz;
             let half = 0.5 * RHO_AIR * speed * s.chord * s.dz;
             let f = Vec3::new(lift * q[1] + half * cd * c[0], -lift * q[0] + half * cd * c[1], 0.0);
+            let (sa, ca) = (sin(angles[i]), cos(angles[i]));
+            press[sail][0] += f.x * sa + f.y * ca;
+            press[sail][1] += half * speed;
             let mut m = pos.cross(f);
             m.z += half * speed * s.chord * cm;
             out.load[sail] = add6(&out.load[sail], &join(f, m));
@@ -345,7 +350,13 @@ impl Sails {
             // Wind drückt den Baum nach Lee, bis die Schot steht. Beim Wechsel der
             // Windseite schwenkt er stetig hinüber.
             let (dir, v) = sail_flow(&rig.strips, k, &flow);
-            let push = sin(dir - boom[k]) * v.min(1.0);
+            let mut push = sin(dir - boom[k]) * v.min(1.0);
+            // Hängt die Schot durch, folgt er dem Druck im Segel, auch dem Abwind des anderen Segels: Es killt.
+            // Ein Beiwert von 4 je rad liegt zwischen dem Profil (2π) und dem ganzen Segel
+            let slack = ((trim.sheet[k] - boom[k].abs()) / (2.0 * DEG)).clamp(0.0, 1.0);
+            if press[k][1] > 0.0 {
+                push += slack * ((press[k][0] / press[k][1] / 4.0).clamp(-0.5, 0.5) * v.min(1.0) - push);
+            }
             let sheet = trim.sheet[k];
             out.boom_rate[k] = ((boom[k] + push).clamp(-sheet, sheet) - boom[k]) / BOOM_LAG;
         }

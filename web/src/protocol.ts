@@ -110,7 +110,7 @@ export interface Hull {
 
 export type FromWorker =
   | { type: "ready"; fields: string[]; hull: Hull; rig: Rig }
-  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; set: number[]; flow: Flow; rate: number }
+  | { type: "frame"; snapshot: Float64Array; sails: Float64Array; waves: Float64Array; trim: Trim; set: number[]; flow: Flow; eased: number; rate: number }
   | { type: "bench"; factor: number; fine: number }
   | { type: "diverged" }
   | { type: "error"; message: string };

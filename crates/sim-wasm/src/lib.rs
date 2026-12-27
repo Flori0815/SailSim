@@ -89,8 +89,10 @@ impl WasmSim {
             4 => Yacht::with_strips(boat, tables, [keel_polar, rudder_polar], false)?.with_sails(sail_polar)?,
             _ => return Err(format!("Stufe {stage} gibt es nicht")),
         };
+        let mut sim = Sim::new(yacht, SimState::at_rest(), DEFAULT_DT);
+        sim.controls.main_in_hand = true;
         Ok(Self {
-            sim: Sim::new(yacht, SimState::at_rest(), DEFAULT_DT),
+            sim,
             wind: LogWind::from_twa(0.0, 0.0),
             ground_wind: Vec3::ZERO,
             current: [Current::default(); 2],
@@ -296,6 +298,11 @@ impl WasmSim {
     /// Sehnenwinkel, Zirkulation
     pub fn sails(&self) -> Vec<f64> {
         self.sim.sail_shape(&self.wind).into_iter().flatten().collect()
+    }
+
+    /// So weit ist die Großschot gerade über den Trimm hinaus gefiert, rad: Sie fliegt, wenn das Ruder nicht mehr hält
+    pub fn eased(&self) -> f64 {
+        self.sim.state.slow[5]
     }
 
     /// Autopilot auf den Kurs aus `set_controls`

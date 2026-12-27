@@ -25,6 +25,10 @@ Außerhalb dieses Vergleichs ist die Korrektur aus.
 | Bahn als Bezug ab | 1 m/s | `sim.rs` |
 | Zeitkonstante Rudergänger | 5 s | `control.rs` |
 | Rückführung der Sperren | 5 1/s | `body.rs` |
+| Nachtrimmen der Schoten im Seegang | 60 s | `m7.rs` |
+| Ruder am Ende, Großschot fliegt | 20° | `control.rs` |
+| Großschot los / dicht | 60°/s / 5°/s, bis 60° | `control.rs` |
+| Trimmhilfe im Browser: dicht / fieren, Folgen | 5°/s / 15°/s, 8 s | `worker.ts` |
 
 Trägheitsradien und Schwerpunkt in `boats/yd41.toml` sind geschätzt. Ein Test
 belegt, dass sie das Gleichgewicht nicht verändern.
@@ -349,6 +353,41 @@ sie läge das Stampfen näher an den Messwerten (0,56 statt 0,52 bei λ/LWL 2,05
 In langen Wellen passt es auf 12 %. In kurzen Wellen taucht die Simulation 30 bis 50 % weniger als das Modell und stampft rund 23 %
 weniger. Ob das am anderen Rumpf liegt oder am Modell, lässt sich hier nicht trennen.
 
+### Segel beim Stampfen
+
+Verlieren die Segel Vortrieb, wenn der Mast durch die Luft schwingt? Ja. Das alte Modell zeigte davon nichts, denn die Beiwerte
+der ORC gelten für den besten Trimm, und den bekam das Segel in jedem Augenblick. Persson (Chalmers 2025) schreibt dazu, dass
+auf See kaum jemand innerhalb einer Welle nachtrimmt und deshalb ein Beiwert neben dem besten Trimm gehört.
+
+`sailsim sail-pitch`: Boot festgehalten, Stampfen aufgezwungen (2,5 rad/s). Vortrieb gegen das ruhige Boot, bei ±4° und ±8°:
+
+| Wind, TWA | Segelstreifen, Schot fest | Beiwerte, Schot fest | Beiwerte, bester Trimm (früher) |
+|---|--:|--:|--:|
+| 10 kn, 45° | −3,6 / −9,7 % | −2,5 / −9,6 % | −0,3 / −1,3 % |
+| 16 kn, 45° | −2,8 / −9,0 % | −1,5 / −5,8 % | 0,0 / −0,1 % |
+| 10 kn, 90° | −7,6 / −24,3 % | −8,7 / −25,3 % | +0,1 / +1,3 % |
+| 16 kn, 90° | −3,1 / −13,2 % | −7,6 / −19,7 % | +0,5 / +1,8 % |
+
+Die Beiwerte mit fester Schot stammen aus denselben Streifen, die Übereinstimmung zeigt also nur, dass die Übertragung stimmt.
+Eine Messung an einem stampfenden Rigg ist hier nicht verglichen. Halb bei 16 kn verliert der Weg über die Beiwerte mehr als die
+Streifen.
+
+**Nicht belegt:** die 60 s fürs Nachtrimmen; eine Quelle für diese Zeit wurde nicht gefunden. Ebenso, dass der Wind quer so
+stark schwankt wie längs. **Möglich doppelt:** Die Beiwerte der ORC sind zum Teil an Segelschiffen im Betrieb abgeglichen und
+können etwas unvollkommenen Trimm schon enthalten.
+
+### Großschot in der Hand
+
+In der Bö hält das Ruder ein überpresstes Boot nicht mehr, es schießt in den Wind. Eine gute Crew wirft vorher die Großschot los.
+Test `hand_trim.rs`, Bö auf das 1,4- bis 1,7-fache:
+
+| Segel | Schot fest: mittleres Anluven | Schot in der Hand |
+|---|--:|--:|
+| Beiwerte, 14 kn × 1,4 | 74,9° (geht durch den Wind) | 7,4° |
+| Streifen, 16 kn × 1,7 | 15,6° | 6,3° |
+
+Danach kommt die Schot langsam wieder dicht. Im Browser und in allen Fahrten im Seegang ist das an.
+
 ### Brechende Wellen
 
 `breaking.rs`: Ein Kamm bricht, wenn sein Wasser schneller als 0,388 g fällt. Dann läuft auf seiner Vorderseite eine Walze mit der Welle
@@ -359,12 +398,13 @@ Die Häufigkeit am festen Ort trifft die Formel von Srokosz (0,080 gegen 0,082).
 
 | Hs / Tp | Hs / Wellenlänge | Treffer je Stunde | größte Längskraft | Unterschied der Fahrt |
 |:-:|--:|--:|--:|--:|
-| 0,5 m / 2,5 s | 0,051 | 610 | 1,9 kN | −0,01 ± 0,01 kn |
-| 1,0 m / 4,0 s | 0,040 | 25 | 6,3 kN | −0,01 ± 0,01 kn |
-| 1,5 m / 4,5 s | 0,047 | 80 | 12,6 kN | −0,05 ± 0,05 kn |
-| 2,0 m / 5,0 s | 0,051 | 110 | 18,1 kN | −0,17 ± 0,12 kn |
+| 0,5 m / 2,5 s | 0,051 | 655 | 1,9 kN | −0,03 ± 0,01 kn |
+| 1,0 m / 4,0 s | 0,040 | 35 | 5,6 kN | −0,02 ± 0,01 kn |
+| 1,5 m / 4,5 s | 0,047 | 80 | 6,7 kN | −0,03 ± 0,03 kn |
+| 2,0 m / 5,0 s | 0,051 | 125 | 13,4 kN | −0,18 ± 0,33 kn |
 
-Im Mittel kosten Brecher also wenig Fahrt; belegt ist ein Verlust nur schwach, und nur bei hoher, steiler See. Einzelne Stöße sind kräftig.
+Im Mittel kosten Brecher also kaum Fahrt: bis 1 m Welle 0,02 bis 0,03 kn, darüber liegt der Unterschied innerhalb der Streuung.
+Einzelne Stöße sind kräftig.
 Die Schwelle ist unsicher: Im Feld streut sie stark (Guimarães u. a. 2026).
 
 ### Gegen Messungen
@@ -384,9 +424,8 @@ Die Obrigado liegt in der Breite zwischen beiden Rümpfen, näher am breiten. Si
 Größe und Verlauf. Er reicht nur bis 0,18 m Amplitude und gilt genau gegenan, aufrecht und ohne Segel. Bei λ/LWL 1,46 und 1,75 liegt das
 Modell 18 bis 19 % unter dem schmalen Rumpf, also eher zu niedrig. Die Fahrt in den Kräften hat daran nichts verbessert.
 
-**Folge:** Am Wind bei 16 kn kosten Wellen 7 bis 14 % Fahrt, bei 10 kn 21 bis 30 %. Die Fahrt in den Kräften hat das am Wind kaum
-geändert, die Unterschiede zum Stand davor liegen innerhalb der Streuung der Seegänge. Bei 135° stampft das Boot stärker (2,0 bis 3,8°
-statt 1,3 bis 2,6°).
+**Folge:** Bei 45° am Wind und 0,5 / 1 / 1,5 m Welle kosten die Wellen bei 16 kn 9 / 20 / 16 % Fahrt (vor fester Schot 8 / 14 / 7 %) und bei
+10 kn 23 / 41 / 31 % (vorher 21 / 30 / 21 %). Halb und raumschots ändert sich wenig (höchstens 3 %).
 
 **Offen:**
 
@@ -395,7 +434,7 @@ statt 1,3 bis 2,6°).
 - Tauchen in kurzen Wellen (λ/LWL unter 1,5) ist kleiner als im Tank.
 - In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−38 N bei 36 m und 1 m Höhe, −155 N bei 2 m).
 - Für Wellen über 0,4 m Höhe gibt es keinen Vergleich mit einer gemessenen Yacht.
-- Segel und Ruder in schwankender Anströmung sind noch nicht geprüft.
+- Das Ruder in schwankender Anströmung ist nicht gegen Messungen geprüft.
 
 Früher geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberfläche statt zur Bootsachse wirken zu lassen.
 
@@ -405,7 +444,7 @@ Früher geprüft und verworfen: die Kräfte senkrecht zur örtlichen Wasseroberf
 - Flaches Wasser ändert Wellen und Druck, nicht aber Strahlung und Beugung (Zuordnung über die Wellenlänge).
 - Filterzeit 5 s, Ausblendung über 4,2 rad/s, cos²-Streuung und Übergang der Oberfläche (0,2 m Höhe je Sekunde)
   sind Setzungen.
-- Steuermann ist der einfache Autopilot aus M3, Segel stehen fest. Mit zu viel Tuch läuft das Boot in den Sonnenschuss.
+- Steuermann ist der einfache Autopilot aus M3, die Schoten folgen dem Wind mit 60 s Verzug, die Großschot fliegt, wenn das Ruder nicht mehr hält.
 - Die Walze eines Brechers ändert die Welle nicht, sie stößt nur. Kein Wasser an Deck.
 
 ## Reffen, Rollen und Code 0
@@ -481,13 +520,17 @@ bis etwa 9 1/s. Den letzten Wert festzuhalten überschätzte die Dämpfung dort 
 
 | Quelle | Fahrt gegen glattes Wasser |
 |---|--:|
-| Zeitsimulation M7 | −14 % |
-| Polare, `waveDrag` 0,5 | −9 % |
-| Polare, `waveDrag` 1 (Standard) | −17 % |
+| Zeitsimulation M7 | −20 % |
+| Polare, `waveDrag` 0,5 | −11 % |
+| Polare, `waveDrag` 1 (Standard) | −23 % |
 
-Die Zeitsimulation rechnet seit Dezember 2026 mit eigenen Wellen am Rumpf und tiefem Eintauchen, siehe M7. Bei höheren Wellen und wenig Wind bremst die
-Polare stärker als sie: 16 kn und 1,5 m −18 gegen −8 %, 10 kn und 1 m −50 gegen −37 %. In der Tabelle fehlen Reflexion an kurzen
-Wellen, Verlust an Segelkraft durch Stampfen und Schläge. Der Ansatz wächst mit Hs² und überschätzt steile Wellen.
+Beide rechnen mit eigenen Wellen am Rumpf, tiefem Eintauchen und fester Schot, siehe M7. Bei höheren Wellen und wenig Wind bremst die
+Polare stärker als die Zeitsimulation: 16 kn und 1,5 m −30 gegen −16 %, 10 kn und 1 m −65 gegen −41 %. In der Tabelle fehlen
+Reflexion an kurzen Wellen und Schläge. Der Ansatz wächst mit Hs² und überschätzt steile Wellen.
+
+**Schwankung kostet nur (Setzung).** Im Mittel der Segelkraft steckt auch die Energie der Schwankung. Ungebremst fuhr das Boot
+bei 3 kn Wind in 3 m Welle 5,7 statt 2,5 kn, und bei viel Wind trug es mehr Tuch als in ruhiger Luft. Darum gilt je Stufe
+höchstens die Fahrt und mindestens die Krängung der ruhigeren. In glattem Wasser kosten Böen und langsamer Trimm 0 bis 0,1 kn.
 Entscheiden kann das nur ein Logbuch mit Seegang. Kalibriert ist nichts.
 
 **Doppelt gezählt:** ORC-Zertifikate enthalten schon einen Zuschlag für Seegang. Das Modell für glattes Wasser traf sie in M6
@@ -507,12 +550,13 @@ im Mittel auf 1,2 %, ist also eher etwas zu langsam für wirklich glattes Wasser
 schreibt `polars/obrigado_motion.json`: Rollen, Stampfen und Senkrechtbeschleunigung im Cockpit als Effektivwerte je
 Wellenhöhe, Periode und Richtung, Mittel aus drei Seegängen. Der Törnplaner macht daraus seine Skala.
 
-**Setzungen:** 16 kn Wind für alle Wellen, je Richtung ein Windwinkel, ein fester Trimm. Cockpit 0,3 Wasserlinienlängen
+**Setzungen:** 16 kn Wind für alle Wellen, je Richtung ein Windwinkel, eine Segelstellung. Cockpit 0,3 Wasserlinienlängen
 hinter der Mitte. Wellen steiler als Hs/Lp = 0,06 sind mit dieser Steilheit gerechnet und mit der Höhe hochgerechnet.
 
+**Trimm:** Schoten mit 60 s Verzug, Großschot in der Hand.
+
 **Grenzen:** Eine der 360 Fahrten kenterte (bricht über 80° Lage ab) und fehlt im Mittel. Ab 2 m kurzer Welle streuen die
-Rollwerte stark, bei 2 m, 4 s und 45° etwa 18° gegen 12 und 10° bei den Nachbarn; das Boot läuft dort vermutlich aus
-dem Ruder (nicht einzeln geprüft). Für die Skala macht das nichts aus, dort gilt ohnehin die Stufe vor dem No-Go. Die
+Rollwerte zwischen Nachbarn um einige Grad. Für die Skala macht das nichts aus, dort gilt ohnehin die Stufe vor dem No-Go. Die
 Bewegungen sind gegen Capytaine geprüft (M7), nicht gegen Messungen an Bord.
 
 ## Fahrt unter Maschine

@@ -86,6 +86,27 @@ Wirbeleinfluss und Rigg werden einmal je Zeitschritt berechnet.
 `trim.rs`: stationärer Löser (Fahrt, Krängung, Abdrift) und Optimierer (Nelder-Mead) auf
 höchste Fahrt, mit der Hydrodynamik von M1.
 
+## Trimm und Zeit
+
+Die Beiwerte der ORC gelten für den jeweils besten Trimm. In jedem Augenblick angewandt hieße das: Die Crew trimmt jede
+Welle und jede Bö im Sekundentakt aus. Das tut niemand.
+
+- **Feste Schot** (`aero/sheet.rs`): `sheet.csv` sagt, was von Auftrieb und Widerstand bleibt, wenn der scheinbare Wind
+  vom Winkel abweicht, für den die Schoten stehen. Gerechnet mit den Segelstreifen (`sailsim sheet`), für Groß mit Fock und
+  Groß mit Code 0.
+- **Nachtrimmen:** Dieser Winkel folgt dem Wind mit einer Zeitkonstante, `Controls::trim_time`. Null heißt sofort, so
+  bleiben alle Vergleiche mit der Referenz, wie sie waren. Im Seegang gelten 60 s.
+- **Stampfen und Rollen** gehen in den Wind am Segel ein, bei Beiwerten und bei Streifen.
+- **Großschot in der Hand** (`control::mainsheet`, `Controls::main_in_hand`): die eine Ausnahme. Verlangt der Steuermann
+  mehr als 20° Ruder zum Abfallen und steht das Boot trotzdem zu hoch, fliegt die Schot auf (60°/s, bis 60°). Erst wenn das
+  Ruder wieder unter 10° liegt, kommt sie mit 5°/s dicht.
+- **Lose Schot in den Streifen:** Der Baum folgt dann dem Druck im Segel, nicht der freien Anströmung. So killt das Groß
+  auch hinter der Fock, statt back zu stehen.
+- **Polaren:** Sie sind stationär. Dort zählt der Mittelwert der Kräfte über die Schwankung des Winds am Segel
+  (Gauß-Hermite, 3 × 3 Punkte): Bootsbewegung aus `boats/obrigado_sail_flutter.csv`, dazu die Böigkeit nach dem
+  Frøya-Spektrum (ISO 19901-1), soweit sie schneller ist als das Nachtrimmen. Schwankung macht dabei nie schneller
+  und nie aufrechter.
+
 ## Was die Referenz nicht hat (nur transient wirksam)
 
 - **Trägheit und Zusatzmassen** (`sim::added_mass`): Potentialtheorie ohne freie

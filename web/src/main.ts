@@ -600,6 +600,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
   } else if (m.type === "frame") {
     ({ snapshot, trim, flow } = m);
     achieved = m.rate;
+    if (m.eased > 15) notice("Das Ruder hält das Boot nicht mehr: Großschot los, danach langsam wieder dicht.", 3000);
     scene?.update(m.snapshot, m.sails, m.waves, trim.camber, m.set, snapshot[index.rudder], snapshot[index.boom], flow);
   } else if (m.type === "bench") {
     bench.disabled = false;

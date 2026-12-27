@@ -62,8 +62,17 @@ function flow(s: WasmSim): Flow {
   return { current: [f[0], f[1]], moved: [f[2], f[3]], tws: f[4] / KNOT, twd: f[5] / DEG, blocked };
 }
 
-/** Überträgt die Regler; der Trimm folgt auf Wunsch dem wahren Windwinkel */
-function steer(s: WasmSim, c: Controls) {
+/** Wie schnell die Crew holt und fiert, Grad je s, und wie träge sie einem gesteuerten Kurs folgt, s. Setzungen */
+const HAUL = 5;
+const EASE = 15;
+const FOLLOW = 8;
+let angle: number | null = null;
+
+/**
+ * Überträgt die Regler. Die Trimmhilfe stellt die Schoten auf Wind und Sollkurs, nicht auf jedes Gieren in den
+ * Wellen, und nur so schnell, wie Hände das können. `seconds`: seit dem letzten Mal, ohne Angabe sofort
+ */
+function steer(s: WasmSim, c: Controls, seconds = Infinity) {
   s.set_wind(c.tws * KNOT, c.twd * DEG);
   s.set_current(c.drift * KNOT, c.set * DEG);
   blocked = !s.set_sea(c.hs, c.tp, (c.sea + 180) * DEG, c.depth < DEEP ? c.depth : Infinity) && c.hs > 0;
@@ -80,7 +89,12 @@ function steer(s: WasmSim, c: Controls) {
     const wind = flow(s);
     const track = Math.atan2(2 * (snap[4] * snap[7] + snap[5] * snap[6]), 1 - 2 * (snap[6] ** 2 + snap[7] ** 2)) / DEG;
     const drift = (snap[index.lee] * snap[index.leeway]) / DEG;
-    Object.assign(c, assist(wind.tws, wrap(wind.twd - track - drift), snap[stowed ? index.jib : index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib"));
+    const twa = c.helm === "auto" ? wrap(wind.twd - c.course) : wrap(wind.twd - track - drift);
+    // Von Hand gesteuert: dem Mittel der letzten Sekunden nach
+    angle = angle === null || c.helm === "auto" ? twa : wrap(angle + wrap(twa - angle) * Math.min(1, seconds / FOLLOW));
+    const want = assist(wind.tws, angle, snap[stowed ? index.jib : index.boom] / DEG, code0 ? (c.keepJib ? "both" : "code0") : "jib");
+    const by = (now: Triple, to: Triple) => now.map((v, i) => Math.max(v - HAUL * seconds, Math.min(v + EASE * seconds, to[i]))) as Triple;
+    Object.assign(c, want, { sheet: by(c.sheet, want.sheet), twist: by(c.twist, want.twist) });
   }
   if (stowed) c.sheet[0] = 0;
   const rad = (v: Triple) => new Float64Array(v.map((x) => x * DEG));
@@ -89,6 +103,7 @@ function steer(s: WasmSim, c: Controls) {
 
 function reset() {
   if (!controls) return;
+  angle = null;
   steer(sim, controls);
   sim.skip_blend();
   sim.skip_reefing();
@@ -104,9 +119,9 @@ function tick() {
   owed += real * rate;
   let done = 0;
   while (owed >= DT && performance.now() - now < BUDGET_MS) {
-    steer(sim, controls);
     // Regler und Trimmhilfe alle 50 ms Simulationszeit
     const n = Math.min(5, Math.floor(owed / DT));
+    steer(sim, controls, n * DT);
     sim.step(n);
     owed -= n * DT;
     done += n * DT;
@@ -125,7 +140,7 @@ function tick() {
   const sails = sim.sails();
   const waves = sim.waves();
   const { sheet, twist, camber } = controls;
-  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, set: [...sim.sail_set()], flow: flow(sim), rate: sum.sim / sum.real }, [
+  post({ type: "frame", snapshot, sails, waves, trim: { sheet, twist, camber }, set: [...sim.sail_set()], flow: flow(sim), eased: sim.eased() / DEG, rate: sum.sim / sum.real }, [
     snapshot.buffer,
     sails.buffer,
     waves.buffer,

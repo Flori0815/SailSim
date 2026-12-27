@@ -3,7 +3,9 @@ mod code0;
 mod m4;
 mod m6;
 mod m7;
+mod pitching;
 mod polars;
+mod sheet;
 
 use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
@@ -33,6 +35,10 @@ sailsim polars                                 Polaren für Routing, schreibt po
 sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
 sailsim tow                                    nur die Schleppversuche aus report-m7
 sailsim motion                                 Rollen und Beschleunigung im Seegang, schreibt polars/obrigado_motion.json
+                                               und boats/obrigado_sail_flutter.csv (Wind am Segel, für polars)
+sailsim sheet                                  Auftrieb und Widerstand bei fester Schot, schreibt aero/sheet.csv
+sailsim sail-pitch                             Vortrieb beim erzwungenen Stampfen: Streifen gegen Beiwerte
+sailsim breakers                               Einfluss der Brecher auf die Fahrt
 sailsim report-m6 [datei.md]                   Dehler 37 gegen Testpolare, Obrigado mit Fehlerband, schreibt polars/
 sailsim series[-netz|-6dof|-segel] TWS TWA FLAT RED SEKUNDEN  Zeitreihe aus der Ruhe als CSV (10 Hz)
 sailsim series-see TWS TWA FLAT RED SEKUNDEN HS TP               dasselbe im Seegang, YD-41, ohne Kopfzeile
@@ -566,6 +572,8 @@ fn main() -> Res<()> {
         Some("report-m6") => m6::report(args.get(1))?,
         Some("trim-m4") => m4::trims()?,
         Some("breakers") => println!("{}", m7::breakers(&m7::yacht("obrigado")?)),
+        Some("sheet") => sheet::write()?,
+        Some("sail-pitch") => pitching::report()?,
         Some("wave-drag") => polars::wave_drag()?,
         Some("polars") => polars::write()?,
         Some("trim-code0") => code0::trims()?,

@@ -4,7 +4,7 @@ use crate::aero::strips::{Rig, SailGamma, SailSet, SailTrim, Sails, N_SAIL, SAIL
 use crate::boat::Boat;
 use crate::body::*;
 use crate::breaking::{roller, Roller};
-use crate::control::{autopilot, ideal_helm_yaw_rate};
+use crate::control::{autopilot, ideal_helm_yaw_rate, mainsheet, wrap};
 use crate::env::{WaterSurface, WindField, Z_REF};
 use crate::foil::polar::Polar;
 use crate::foil::strips::{rudder_rate, Gamma, Planform, Strips, N_STRIPS};
@@ -444,6 +444,15 @@ pub struct Controls {
     /// Fock und Code 0 ausgerollt, 1 = ganz, 0 = weg
     pub furl: f64,
     pub code0: f64,
+    /// Wie schnell die Schoten dem scheinbaren Wind folgen, s: Zeitkonstante des Mittels, nach dem getrimmt wird
+    /// (`State::slow[4]`). 0 = in jedem Augenblick bester Trimm, wie im VPP. Nur für ORC-Beiwerte
+    pub trim_time: f64,
+    /// Großschot in der Hand: Sie fliegt auf, wenn das Ruder das Anluven nicht mehr hält (`control::mainsheet`).
+    /// Die Ausnahme vom langsamen Trimm. So weit ist sie gerade gefiert: `State::slow[5]`
+    pub main_in_hand: bool,
+    /// Schwankung des Winds am Segel längs und quer, m/s (Standardabweichung), die niemand austrimmt. Nur für
+    /// stationäre Rechnungen: Die Segelkraft ist das Mittel darüber bei fester Schot
+    pub flutter: [f64; 2],
     /// Trimm der Segelstreifen; `flat` wirkt dort nicht
     pub trim: SailTrim,
     /// Sollkurs der Bahn durchs Wasser, rad
@@ -453,6 +462,12 @@ pub struct Controls {
 }
 
 impl Controls {
+    /// Trimm der Segelstreifen mit der gerade gefierten Großschot
+    fn sheeted(&self, s: &State) -> SailTrim {
+        let mut t = self.trim;
+        t.sheet[0] = (t.sheet[0] + s.slow[5]).min(85.0 * DEG).max(self.trim.sheet[0]);
+        t
+    }
     pub fn sail_set(&self) -> SailSet {
         let r = SailSet::from(self.red);
         SailSet { main: r.main * self.reef, jib: self.furl, code0: self.code0, ..r }
@@ -468,6 +483,9 @@ impl Default for Controls {
             reef: 1.0,
             furl: 1.0,
             code0: 0.0,
+            trim_time: 0.0,
+            main_in_hand: false,
+            flutter: [0.0; 2],
             trim: SailTrim::default(),
             course: 0.0,
             thrust: 0.0,
@@ -503,7 +521,7 @@ pub struct Output {
     pub sail_rate: SailGamma,
     pub boom_rate: [f64; SAILS],
     pub memory_rate: Memory,
-    pub slow_rate: [f64; 4],
+    pub slow_rate: [f64; 6],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -600,7 +618,7 @@ impl Sim {
     /// Rigg und Wirbeleinfluss zum jetzigen Zustand
     pub fn rig(&self, wind: &impl WindField) -> Option<Rig> {
         let (s, c) = (&self.state, &self.controls);
-        Some(self.yacht.sails.as_ref()?.rig(c.sail_set(), &s.boom, &c.trim, air_flow(s, self.time, wind)))
+        Some(self.yacht.sails.as_ref()?.rig(c.sail_set(), &s.boom, &c.sheeted(s), air_flow(s, self.time, wind)))
     }
 
     /// Stationäre Zirkulation der Segel zum jetzigen Zustand
@@ -608,7 +626,7 @@ impl Sim {
         let (t, c) = (self.time, &self.controls);
         let mut gamma = self.state.sails;
         let s = &self.state;
-        self.yacht.sails.as_ref()?.settle(rig, &mut gamma, &s.boom, &c.trim, air_flow(s, t, wind))?;
+        self.yacht.sails.as_ref()?.settle(rig, &mut gamma, &s.boom, &c.sheeted(s), air_flow(s, t, wind))?;
         self.state.sails = gamma;
         Some(())
     }
@@ -617,15 +635,21 @@ impl Sim {
     pub fn sail_shape(&self, wind: &impl WindField) -> Vec<[f64; 5]> {
         let (s, c) = (&self.state, &self.controls);
         let Some(sails) = &self.yacht.sails else { return vec![] };
-        sails.shape(c.sail_set(), &s.sails, &s.boom, &c.trim, air_flow(s, self.time, wind))
+        sails.shape(c.sail_set(), &s.sails, &s.boom, &c.sheeted(s), air_flow(s, self.time, wind))
     }
 
     /// Setzt die Bäume in die Lage, die Wind und Schot vorgeben
     pub fn rest_booms(&mut self, wind: &impl WindField) {
         if let Some(sails) = &self.yacht.sails {
             let c = &self.controls;
-            self.state.boom = sails.boom_rest(c.sail_set(), &c.trim, air_flow(&self.state, self.time, wind));
+            self.state.boom =
+                sails.boom_rest(c.sail_set(), &c.sheeted(&self.state), air_flow(&self.state, self.time, wind));
         }
+    }
+
+    /// Schoten für den jetzigen scheinbaren Wind stellen, wirkt mit `trim_time`
+    pub fn trim_now(&mut self, wind: &impl WindField) {
+        self.state.slow[4] = self.output(&crate::env::FlatWater, wind).aero.awa.abs();
     }
 
     /// Rechnet, bis alle Beschleunigungen und Rollgeschwindigkeit verschwinden.
@@ -701,14 +725,22 @@ impl Sim {
         let sail_fwd = fwd * cos(ref_drift) + stb * sin(ref_drift);
         let sail_lee = (stb * cos(ref_drift) - fwd * sin(ref_drift)) * lee;
         // Wind relativ zum Boot, quer in der Mastebene. Rollen bewegt das Segel
-        // nach Lee und nimmt Wind weg (Rolldämpfung).
+        // nach Lee und nimmt Wind weg (Rolldämpfung), Stampfen bewegt es vor und zurück.
+        let mast_swing = s.q.rotate(w_body).dot(stb);
         let plan = y.aero.plan(self.controls.sail_set());
         let apparent = |z: f64| {
             let vt = wind.velocity(s.pos + Vec3::new(0.0, 0.0, -z), t);
             let rel = level(v_world - vt); // "woher"; über Grund, nicht durchs Wasser
-            (rel.dot(sail_fwd), -rel.dot(sail_lee) * cos(roll) - roll_rate * z)
+            (rel.dot(sail_fwd) - mast_swing * z, -rel.dot(sail_lee) * cos(roll) - roll_rate * z)
         };
-        let aero = y.aero.forces(&plan, apparent(plan.z_sails), apparent(plan.z_hull), self.controls.flat);
+        let (at_sails, at_hull) = (apparent(plan.z_sails), apparent(plan.z_hull));
+        let slow_trim = self.controls.trim_time > 0.0;
+        let trimmed = slow_trim.then_some(s.slow[4]);
+        let aero = if self.controls.flutter == [0.0; 2] {
+            y.aero.forces_trimmed(&plan, at_sails, at_hull, self.controls.flat, trimmed, s.slow[5])
+        } else {
+            y.aero.mean_forces(&plan, at_sails, at_hull, self.controls.flat, self.controls.flutter)
+        };
 
         // --- Wasser: Anströmung in Tiefe der Seitenkraft mit lokaler
         // Orbitalgeschwindigkeit; beim Krängen nach Lee schwingt der Kiel nach Luv.
@@ -782,7 +814,11 @@ impl Sim {
         ] {
             let force = s.q.unrotate(ahead * fx + to_lee * (normal * ch) + Vec3::Z * (normal * sh));
             // nur Segel und Windwiderstand haben einen Hebel längs
-            let x = if z > 0.0 { sail_x } else { 0.0 };
+            let x = match z > 0.0 {
+                true if sail_x != 0.0 && c == Component::Sails => sail_x + aero.forward,
+                true => sail_x,
+                false => 0.0,
+            };
             loads[c as usize] = join(force, Vec3::new(lee * mx, -z * force.x, x * force.y));
         }
         loads[Component::Propulsion as usize][0] += self.controls.thrust;
@@ -802,7 +838,7 @@ impl Sim {
         let (mut sail_rate, mut boom_rate) = ([0.0; N_SAIL], [0.0; SAILS]);
         if let (Some(sails), Some(rig)) = (&y.sails, rig) {
             let c = &self.controls;
-            let l = sails.evaluate(rig, &s.sails, &s.boom, &c.trim, air_flow(s, t, wind), 4.0 * self.dt);
+            let l = sails.evaluate(rig, &s.sails, &s.boom, &c.sheeted(s), air_flow(s, t, wind), 4.0 * self.dt);
             loads[Component::Sails as usize] = [0.0; 6];
             loads[Component::Main as usize] = l.load[0];
             loads[Component::Jib as usize] = l.load[1];
@@ -827,7 +863,7 @@ impl Sim {
                 s.q.unrotate(stb * (-y.damping[1] * pitch_rate)),
             );
         }
-        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 4]);
+        let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 6]);
         let mut plunge = Plunge::default();
         if let Some(sea) = &y.sea {
             let (radiated, rate) = sea.radiation(&s.memory, &s.nu);
@@ -880,12 +916,12 @@ impl Sim {
                 .fold(Vec3::ZERO, |a, b| a + *b * 0.5);
             let rel = v_body - s.q.unrotate(orbital);
             let pass = s.slow[0].max(0.0) / (PASSING * lwl);
-            slow_rate = [
+            slow_rate[..4].copy_from_slice(&[
                 (speed - s.slow[0]) / SLOW,
                 (w - s.slow[1]) / SLOW,
                 (rel.y - s.slow[2]) * pass,
                 (rel.z - s.slow[3]) * pass,
-            ];
+            ]);
             if let Some(sections) = &y.sections {
                 let up = s.q.unrotate(Vec3::Z);
                 let flow: Vec<f64> = waves.iter().map(|e| s.q.unrotate(e.velocity).z).collect();
@@ -912,6 +948,9 @@ impl Sim {
                 plunge = sections.plunge(v_body.x, w_body.y, &wet);
                 loads[Component::Immersion as usize] = plunge.load;
             }
+        }
+        if slow_trim {
+            slow_rate[4] = (atan2(at_sails.1.abs(), at_sails.0) - s.slow[4]) / self.controls.trim_time;
         }
         let mut track_loads = [[0.0; 6]; N_COMP];
         let mut sum = [0.0; 6];
@@ -951,6 +990,9 @@ impl Sim {
             Helm::Course => autopilot(track, self.controls.course, s.q.rotate(w_body).z, s.pilot),
             Helm::Rudder(a) => (a, 0.0),
         };
+        if self.controls.main_in_hand {
+            slow_rate[5] = mainsheet(s.slow[5], lee * s.rudder, lee * wrap(self.controls.course - track));
+        }
         let steering = y.strips.is_some() && !self.locks.yaw;
         let (rudder_rate, pilot_rate) =
             if steering { (rudder_rate(command, s.rudder), pilot_rate) } else { (0.0, 0.0) };

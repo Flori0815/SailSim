@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { LIMITS, periodInWater, Polar } from "./polar.js";
 
-const p = new Polar(JSON.parse(readFileSync(new URL("./obrigado.json", import.meta.url), "utf8")));
+const data = JSON.parse(readFileSync(new URL("./obrigado.json", import.meta.url), "utf8"));
+const p = new Polar(data);
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what ?? ""} ${a} statt ${b}`);
 
 test("glattes Wasser: Welle und Periode ohne Wirkung", () => {
@@ -75,4 +76,13 @@ test("Wellenperiode im Strom", () => {
   near(sigma + (sigma ** 2 / (9.81 / (1852 / 3600))) * -1.5, (2 * Math.PI) / 6, 1e-9);
   assert.ok(periodInWater(3, -4).blocked);
   assert.equal(periodInWater(6, 0).tp, 6);
+});
+
+test("Mehr Welle macht mit keinem Segel schneller, auch nicht bei wenig Wind", () => {
+  const { tws, twa, hs, tp, wave, sails, speed } = data;
+  const seas = tp.length * wave.length;
+  assert.equal(speed.length, sails.length * tws.length * twa.length * hs.length * seas);
+  let worst = 0;
+  for (let i = 0; i < speed.length; i++) if (Math.floor(i / seas) % hs.length) worst = Math.max(worst, speed[i] - speed[i - seas]);
+  assert.ok(worst <= 10, `${worst / 100} kn schneller`);
 });

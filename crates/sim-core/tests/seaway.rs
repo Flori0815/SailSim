@@ -1,6 +1,7 @@
 //! M7: Boot in Wellen gegen Capytaine und Grenzfälle.
 mod common;
 use common::*;
+use sim_core::boat::Boat;
 use sim_core::env::{FlatWater, LogWind};
 use sim_core::hull::form::{HullForm, Resolution};
 use sim_core::math::*;
@@ -224,5 +225,27 @@ fn halving_the_step_changes_nothing_in_waves() {
         close("Rollen", a[1], b[1], 0.0, 0.1 * DEG);
         close("Stampfen", a[2], b[2], 0.0, 0.05 * DEG);
         close("Fahrt", a[3], b[3], 0.0, 5e-3);
+    }
+}
+
+/// Stampft das Boot, schwingt das Segel vor und zurück: Nickt der Bug nach unten, wirkt das wie mehr Fahrt an
+/// der Höhe des Segels. Rein geometrisch, keine neuen Beiwerte. Gedämpft wird das Stampfen dadurch nicht: Mit mehr
+/// Fahrtwind zieht das Segel stärker (docs/validierung.md, die Segelstreifen zeigen dasselbe)
+#[test]
+fn pitching_sails_feel_the_wind_of_their_own_motion() {
+    let y = strips_of(&Boat::from_toml(&read("boats/obrigado.toml")).unwrap());
+    let wind = LogWind::from_twa(14.0 * REF_KNOT, 50.0 * DEG);
+    let sails = |u: f64, q: f64| {
+        let mut s = Sim::new(y.clone(), SimState::at_rest(), 0.01);
+        s.state.nu = [u, 0.0, 0.0, 0.0, q, 0.0];
+        s.output(&FlatWater, &wind).loads[Component::Sails as usize]
+    };
+    let z = {
+        let s = Sim::new(y.clone(), SimState::at_rest(), 0.01);
+        y.aero.plan(s.controls.sail_set()).z_sails
+    };
+    for q in [-0.1, 0.1] {
+        let (got, want) = (sails(3.0, q), sails(3.0 - q * z, 0.0));
+        (0..6).for_each(|i| close("Segellast", got[i], want[i], 1e-9, 1e-6));
     }
 }

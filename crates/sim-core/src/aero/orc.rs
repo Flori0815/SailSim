@@ -1,6 +1,7 @@
 //! Stufe A: ORC-Segelbeiwerte mit `flat` und `RED`, Formeln wie Python-VPP
 //! AeroMod.py / SailMod.py (Groß + Vorsegel, `up = True`). Alle Zahlen und
 //! ORC-Abschnitte stammen von dort. Gilt für optimal getrimmte Segel.
+use super::sheet;
 use super::strips::SailSet;
 use crate::boat::{Boat, Code0Data};
 use crate::env::wind_gradient;
@@ -65,6 +66,8 @@ pub struct AeroForces {
     pub windage_heel: f64,
     /// Höhe des Druckpunkts über der Wasserlinie
     pub z_ce: f64,
+    /// So weit rückt der Druckpunkt nach vorn, wenn die Großschot fliegt, m
+    pub forward: f64,
 }
 
 impl AeroForces {
@@ -166,8 +169,23 @@ impl Aero {
     }
 
     /// `wind_sails`, `wind_hull`: scheinbarer Wind als Vektor "woher" in
-    /// Bahnkoordinaten (längs, quer in der gekrängten Ebene), quer ≥ 0 aus Luv.
+    /// Bahnkoordinaten (längs, quer in der gekrängten Ebene), quer ≥ 0 aus Luv. Immer bester Trimm.
     pub fn forces(&self, plan: &SailPlan, wind_sails: (f64, f64), wind_hull: (f64, f64), flat: f64) -> AeroForces {
+        self.forces_trimmed(plan, wind_sails, wind_hull, flat, None, 0.0)
+    }
+
+    /// `trimmed`: Betrag des scheinbaren Windwinkels, für den die Schoten stehen. Weicht der Wind davon ab,
+    /// gelten die Beiwerte des Trimms mal der Kennlinie bei fester Schot (`sheet`).
+    /// `eased`: So weit ist die Großschot darüber hinaus gefiert, rad.
+    pub fn forces_trimmed(
+        &self,
+        plan: &SailPlan,
+        wind_sails: (f64, f64),
+        wind_hull: (f64, f64),
+        flat: f64,
+        trimmed: Option<f64>,
+        eased: f64,
+    ) -> AeroForces {
         let speed = |w: (f64, f64)| (w.0 * w.0 + w.1 * w.1).sqrt();
         let (aws, aws_hull) = (speed(wind_sails), speed(wind_hull));
         if aws < 1e-12 {
@@ -176,12 +194,23 @@ impl Aero {
         // Kommt der scheinbare Wind von der anderen Seite (Wende, Rollen), stehen auch
         // die Segel dort: spiegeln statt die Tabelle mit negativem Winkel zu lesen
         if wind_sails.1 < 0.0 {
-            let m = self.forces(plan, (wind_sails.0, -wind_sails.1), (wind_hull.0, -wind_hull.1), flat);
+            let m = self.forces_trimmed(
+                plan,
+                (wind_sails.0, -wind_sails.1),
+                (wind_hull.0, -wind_hull.1),
+                flat,
+                trimmed,
+                eased,
+            );
             return AeroForces { awa: -m.awa, sail_heel: -m.sail_heel, windage_heel: -m.windage_heel, ..m };
         }
         let awa = atan2(wind_sails.1, wind_sails.0);
         let (sa, ca) = (sin(awa), cos(awa));
-        let awa_deg = awa / DEG;
+        // Winkel, für den die Segel stehen
+        let awa_deg = trimmed.unwrap_or(awa) / DEG;
+        let trim = trimmed.unwrap_or(awa);
+        let held = |off: f64| sheet::ratio(plan.flying.is_some(), awa_deg, off / DEG);
+        let [mut more_lift, mut more_drag] = if trimmed.is_some() { held(awa - trim) } else { [1.0, 1.0] };
 
         // Windwiderstand des Rumpfs, _get_Rw / _get_Aref
         let h = &self.boat.hull;
@@ -220,13 +249,29 @@ impl Aero {
         let fcdj = cd_j * plan.jib_area / (cd0 * area);
         let cd = cd0 * (flat * fcd * fcdj + (1.0 - fcdj)) + quad * flat * flat * fcd;
 
+        // Großschot gefiert: Das Groß steht zum Wind, als käme er um so viel vorlicher
+        let r = |a: f64, b: f64| (a * a + b * b).sqrt();
+        let share = plan.main_area * r(cl_m, cd_m) / (plan.main_area * r(cl_m, cd_m) + plan.jib_area * r(cl_j, cd_j));
+        let mut left = 1.0;
+        if eased > 0.0 && share > 0.0 {
+            let loose = held(awa - trim - eased);
+            left = 1.0 - share + share * loose[0].max(0.0) / more_lift.max(0.05);
+            more_lift += share * (loose[0] - more_lift);
+            more_drag += share * (loose[1] - more_drag);
+        }
+        // Anteil des Groß an der verbliebenen Kraft
+        let main_left = (1.0 - (1.0 - share) / left.max(1e-6)).clamp(0.0, 1.0);
+
         let q = 0.5 * RHO_AIR * aws * aws * area;
-        let (lift, drag) = (q * flat * cl, q * cd);
+        let (lift, drag) = (q * flat * cl * more_lift, q * cd * more_drag);
 
         // Druckpunkt mit Twist, _vce (ORC 2026, Gl. 5.39 und 5.40)
-        let r = |a: f64, b: f64| (a * a + b * b).sqrt();
         let z = (plan.main_area * plan.main_vce * r(cl_m, cd_m) + plan.jib_area * plan.jib_vce * r(cl_j, cd_j))
             / r(cl * area, cd0 * area);
+        // Fliegt die Großschot, bleibt vor allem die Kraft der Fock: tiefer und weiter vorn. Abstand der Schwerpunkte
+        // längs aus zwei Dreiecken, (J + E) / 3
+        let z = z + (main_left - share) * (plan.main_vce - plan.jib_vce);
+        let forward = (share - main_left) * (self.boat.jib.j + self.boat.main.e) / 3.0;
         let olap = 1.0 - ((plan.overlap - 0.9) / 0.6).clamp(0.0, 1.0) / 3.0;
         let twist = 1.0 - (0.5 * (1.0 - flat) + 0.902 * (1.0 - flat) * (1.0 - plan.fractionality)) * olap;
 
@@ -238,7 +283,36 @@ impl Aero {
             windage_drive: -windage * ca,
             windage_heel: windage * sa,
             z_ce: plan.hbi + z * twist,
+            forward,
         }
+    }
+
+    /// Mittel der Kräfte, wenn der Wind am Segel um `flutter` (Standardabweichung längs und quer) schwankt und die
+    /// Schoten für das Mittel stehen. Gauß-Hermite mit drei Stützstellen je Richtung: 0 und ±√3 σ
+    pub fn mean_forces(
+        &self,
+        plan: &SailPlan,
+        wind_sails: (f64, f64),
+        wind_hull: (f64, f64),
+        flat: f64,
+        flutter: [f64; 2],
+    ) -> AeroForces {
+        const NODES: [(f64, f64); 3] =
+            [(-1.732_050_807_568_877_2, 1.0 / 6.0), (0.0, 2.0 / 3.0), (1.732_050_807_568_877_2, 1.0 / 6.0)];
+        let trimmed = Some(atan2(wind_sails.1.abs(), wind_sails.0));
+        let still = self.forces_trimmed(plan, wind_sails, wind_hull, flat, trimmed, 0.0);
+        let (mut drive, mut heel, mut moment) = (0.0, 0.0, 0.0);
+        for (x, a) in NODES {
+            for (y, b) in NODES {
+                let w = (wind_sails.0 + x * flutter[0], wind_sails.1 + y * flutter[1]);
+                let f = self.forces_trimmed(plan, w, wind_hull, flat, trimmed, 0.0);
+                drive += a * b * f.sail_drive;
+                heel += a * b * f.sail_heel;
+                moment += a * b * f.sail_heel * f.z_ce;
+            }
+        }
+        let z_ce = if heel.abs() > 1e-9 { moment / heel } else { still.z_ce };
+        AeroForces { sail_drive: drive, sail_heel: heel, z_ce, ..still }
     }
 
     /// Stationärer Fall mit skalaren Größen, AeroMod.wind_triangle (ORC 7.2, 7.3)

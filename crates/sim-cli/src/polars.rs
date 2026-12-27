@@ -2,6 +2,8 @@
 //!
 //! Stationär mit den Kräften der Stufe A und ORC-Beiwerten (geprüft in M6). Der Seegang wirkt
 //! als mittlerer Zusatzwiderstand nach Gerritsma und Beukelman. Alles gilt gegenüber dem
+//! Die Schoten stehen: Getrimmt wird nach dem Mittel des Winds, und die Segelkraft ist das Mittel über das, was
+//! schneller schwankt (Böen und die Bewegung des Boots, `Flutter`). Alles gilt gegenüber dem
 //! Wasser; Strom verrechnet die Abfrage (`polars/polar.js`).
 use crate::*;
 use sim_core::aero::strips::SailSet;
@@ -126,14 +128,67 @@ impl WaveDrag {
     }
 }
 
+/// Schwankung des Winds am Segel, die niemand austrimmt, m/s
+struct Flutter(Vec<[f64; 2]>);
+
+/// Höhen der Tabelle, Perioden und Richtungen wie `TP` und `FROM`
+const FLUTTER_HS: [f64; 4] = [0.5, 1.0, 2.0, 3.0];
+
+impl Flutter {
+    fn load() -> Res<Self> {
+        let r = csv(m7::FLUTTER)?;
+        if r.len() != FLUTTER_HS.len() * TP.len() * FROM.len() {
+            return Err(format!("{} passt nicht zum Raster", m7::FLUTTER).into());
+        }
+        Ok(Self(r.iter().map(|r| [r[3], r[4]]).collect()))
+    }
+    /// Durch die Bewegung im Seegang, längs und quer zum Boot. Zwischen den Höhen linear, darüber im Verhältnis
+    fn boat(&self, hs: f64, sea: usize) -> [f64; 2] {
+        let at = |i: usize| self.0[i * TP.len() * FROM.len() + sea];
+        let n = FLUTTER_HS.len();
+        let i = FLUTTER_HS.partition_point(|h| *h <= hs);
+        match i {
+            0 => at(0).map(|v| v * hs / FLUTTER_HS[0]),
+            i if i == n => at(n - 1).map(|v| v * hs / FLUTTER_HS[n - 1]),
+            i => {
+                let k = (hs - FLUTTER_HS[i - 1]) / (FLUTTER_HS[i] - FLUTTER_HS[i - 1]);
+                core::array::from_fn(|c| at(i - 1)[c] + k * (at(i)[c] - at(i - 1)[c]))
+            }
+        }
+    }
+    /// Böigkeit, soweit sie schneller ist als das Trimmen (`m7::TRIM_TIME`). Spektrum über See nach ISO 19901-1
+    /// (Frøya, Andersen und Løvseth 2006), Formel und Grenzen 1/600 bis 0,5 Hz aus
+    /// https://sima.sintef.no/docs/5.0/simo/modelling/environment/wind_spectra.html. Gemessen ist es bei mehr als
+    /// 14 m/s, darunter fortgesetzt. Quer dieselbe Stärke wie längs (Setzung)
+    fn gusts(tws: f64) -> f64 {
+        let u = tws * REF_KNOT;
+        let (lo, hi, n) = ((1.0 / 600.0f64).ln(), 0.5f64.ln(), 400);
+        let step = (hi - lo) / n as f64;
+        let var: f64 = (0..n)
+            .map(|i| {
+                let f = (lo + (i as f64 + 0.5) * step).exp();
+                let s = 320.0 * (u / 10.0).powi(2)
+                    / (1.0 + (172.0 * f * (u / 10.0).powf(-0.75)).powf(0.468)).powf(5.0 / (3.0 * 0.468));
+                let w = 2.0 * PI * f * m7::TRIM_TIME;
+                s * f * step * w * w / (1.0 + w * w)
+            })
+            .sum();
+        var.sqrt()
+    }
+}
+
+/// Stufen der Schwankung quer zum scheinbaren Wind, m/s, für die gerechnet wird
+const LEVELS: [f64; 6] = [0.0, 0.5, 1.0, 1.5, 2.5, 4.0];
+
 /// Fahrt kn, Krängung und Abdrift in Grad über dem Zusatzwiderstand
 struct Curve(Vec<[f64; 4]>);
 
 const DRAGS: [f64; 13] = [0.0, 40.0, 100.0, 180.0, 280.0, 400.0, 550.0, 750.0, 1000.0, 1300.0, 1700.0, 2300.0, 3200.0];
 
-fn curve(y: &Yacht, set: &SailSet, tws: f64, twa: f64) -> Curve {
+fn curve(y: &Yacht, set: &SailSet, tws: f64, twa: f64, flutter: f64) -> Curve {
     let mut sim = Sim::new(y.clone(), SimState::at_rest(), DEFAULT_DT);
     (sim.controls.reef, sim.controls.furl, sim.controls.code0) = (set.main, set.jib, set.code0);
+    sim.controls.flutter = [flutter; 2];
     let wind = LogWind::from_twa(tws * REF_KNOT, twa * DEG);
     let mut out: Vec<[f64; 4]> = vec![];
     let mut last: Option<(f64, Steady)> = None;
@@ -229,7 +284,9 @@ pub fn write() -> Res<()> {
         .aero
         .with_flying(&c, &read("data/orc/flying.csv").map_err(|e| format!("{e}, scripts/fetch_orc_flying.sh"))?)?;
     let jobs: Vec<_> = SAILS.iter().flat_map(|s| TWS.iter().flat_map(move |w| TWA.map(|a| (s, *w, a)))).collect();
-    let curves = parallel(&jobs, |(s, w, a)| curve(&y, &s.set, *w, *a));
+    let curves = parallel(&jobs, |(s, w, a)| LEVELS.map(|f| curve(&y, &s.set, *w, *a, f)));
+    let flutter = Flutter::load()?;
+    let points: Vec<_> = jobs.iter().map(|(_, w, a)| (*w, *a)).zip(&curves).collect();
 
     // N bei Hs = 1 m über der Fahrt, je Periode und Richtung
     let drag = WaveDrag::load()?;
@@ -238,15 +295,50 @@ pub fn write() -> Res<()> {
     let seas: Vec<(f64, f64)> = TP.iter().flat_map(|t| FROM.map(|f| (*t, f))).collect();
     let unit: Vec<Vec<f64>> = parallel(&seas, |(t, f)| knots.iter().map(|v| drag.sea(*v, *t, *f)).collect());
 
-    let cells = parallel(&curves, |c| {
-        let mut v = vec![];
+    let cells = parallel(&points, |((tws, twa), levels)| {
+        let gusts = Flutter::gusts(*tws);
+        // Scheinbarer Windwinkel aus der Fahrt in glattem Wasser
+        let v = levels[0].at(0.0)[0];
+        let awa = (tws * (twa * DEG).sin()).atan2(tws * (twa * DEG).cos() + v);
+        let mut out = vec![];
         for h in HS {
-            for u in &unit {
+            for (k, u) in unit.iter().enumerate() {
                 let r = Linear::new(&knots, &u.iter().map(|x| x * h * h).collect::<Vec<_>>()).expect("Raster");
-                v.push(if h == 0.0 { c.at(0.0) } else { c.in_waves(&r) });
+                // Nur was quer zum scheinbaren Wind schwankt, dreht ihn
+                let [long, side] = flutter.boat(h, k);
+                let s = (gusts.powi(2) + (long * awa.sin()).powi(2) + (side * awa.cos()).powi(2)).sqrt();
+                let (i, f) = cell(&LEVELS, s);
+                // Schwankung kostet nur. Im Mittel der Kräfte steckt auch ihre Energie: Bei wenig Wind schaukelte sich
+                // das Boot sonst voran, und bei viel Wind trüge es mehr Tuch. Darum höchstens die Fahrt und mindestens
+                // die Krängung der ruhigeren Stufen
+                let calmest = |n: usize| {
+                    levels[..=n]
+                        .iter()
+                        .map(|c| if h == 0.0 { c.at(0.0) } else { c.in_waves(&r) })
+                        .reduce(|a, b| match (a == NOT_SAILABLE, a[0] < b[0]) {
+                            (true, _) => a,
+                            (_, slower) => {
+                                let [v, _, leeway, ..] = if slower { a } else { b };
+                                [v, a[1].max(b[1]), leeway]
+                            }
+                        })
+                        .expect("Stufe 0")
+                };
+                let (a, b) = (calmest(i), calmest(i + 1));
+                out.push(match (a == NOT_SAILABLE, b == NOT_SAILABLE) {
+                    (false, false) => core::array::from_fn(|n| a[n] + f * (b[n] - a[n])),
+                    (true, _) => a,
+                    (_, true) => {
+                        if f < 0.5 {
+                            a
+                        } else {
+                            b
+                        }
+                    }
+                });
             }
         }
-        v
+        out
     });
 
     let mut s = format!(
@@ -274,7 +366,7 @@ pub fn write() -> Res<()> {
     s += "}\n";
     fs::write("polars/obrigado.json", s)?;
 
-    let failed = curves.iter().filter(|c| c.0.is_empty()).count();
+    let failed = curves.iter().filter(|c| c[0].0.is_empty()).count();
     eprintln!(
         "{} Zellen, {failed} von {} Windpunkten ohne Gleichgewicht",
         cells.iter().map(Vec::len).sum::<usize>(),

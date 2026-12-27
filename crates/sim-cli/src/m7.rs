@@ -174,6 +174,8 @@ struct Trip {
     bow: f64,
     /// Dasselbe im Cockpit, 0,3 Wasserlinienlängen hinter der Mitte (Setzung)
     cockpit: f64,
+    /// Schwankung des scheinbaren Winds am Segel längs und quer durch die Bewegung des Boots, m/s
+    flutter: [f64; 2],
     /// mehr als 45° vom Kurs abgekommen
     broach: bool,
     /// Brecher, die den Rumpf treffen, je Stunde
@@ -181,6 +183,10 @@ struct Trip {
     /// Größte Längskraft eines Brechers, N
     blow: f64,
 }
+
+/// Wie schnell die Schoten dem Wind folgen, s (Setzung): Fahrtensegler stellen auf den Wind der letzten Minute,
+/// nicht auf die einzelne Welle oder Bö
+pub const TRIM_TIME: f64 = 60.0;
 
 /// Drei Minuten unter Segeln mit Autopilot, ausgewertet ab der ersten Minute
 fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface, breaking: bool) -> Option<Trip> {
@@ -193,12 +199,16 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface,
     let bow = Vec3::new(0.5 * y.boat.hull.lwl, 0.0, 0.0);
     let cockpit = Vec3::new(-0.3 * y.boat.hull.lwl, 0.0, 0.0);
     let mut last = [0.0; 2];
-    let (mut m, mut v) = ([0.0; 2], [0.0; 4]);
+    let (mut m, mut v) = ([0.0; 4], [0.0; 6]);
     let from = |s: &Sim| (s.state.pos.x, s.state.pos.y);
     let (mut origin, mut broach) = ((0.0, 0.0), false);
     // Treffer mit weniger als 1 s Pause gehören zum selben Kamm
     let (mut hits, mut blow, mut quiet) = (0, 0.0_f64, 0);
+    s.trim_now(&wind);
+    s.controls.main_in_hand = true;
     for i in 0..skip + count {
+        // Anfahren: sofort nachtrimmen, danach folgen die Schoten nur noch dem Mittel
+        s.controls.trim_time = if i < skip / 2 { 5.0 } else { TRIM_TIME };
         s.step(sea, &wind);
         let (vb, w) = split(&s.state.nu);
         let up = [bow, cockpit].map(|p| s.state.q.rotate(vb + w.cross(p)).z);
@@ -211,11 +221,13 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface,
             origin = from(&s);
         }
         if i > skip {
-            for (x, k) in [(e.0, 0), (e.1, 1)] {
+            let o = s.output(sea, &wind);
+            let (sin, cos) = o.aero.awa.sin_cos();
+            for (x, k, n) in [(e.0, 0, 0), (e.1, 1, 1), (o.aero.aws * cos, 2, 4), (o.aero.aws * sin, 3, 5)] {
                 m[k] += x / count as f64;
-                v[k] += x * x / count as f64;
+                v[n] += x * x / count as f64;
             }
-            let f = s.output(sea, &wind).loads[Component::Breaking as usize];
+            let f = o.loads[Component::Breaking as usize];
             if f.iter().any(|f| *f != 0.0) {
                 hits += usize::from(quiet > 100);
                 quiet = 0;
@@ -236,6 +248,7 @@ fn trip(y: &Yacht, tws: f64, twa: f64, sails: [f64; 2], sea: &impl WaterSurface,
         pitch: sd(1),
         bow: v[2].sqrt() / sim_core::units::G,
         cockpit: v[3].sqrt() / sim_core::units::G,
+        flutter: [(2, 4), (3, 5)].map(|(k, n)| (v[n] - m[k] * m[k]).max(0.0).sqrt()),
         broach,
         hits: hits as f64 * 3600.0 / (count as f64 * DT),
         blow,
@@ -246,6 +259,7 @@ const HS: [f64; 5] = [0.0, 0.5, 1.0, 2.0, 3.0];
 const TP: [f64; 6] = [3.0, 4.0, 5.0, 6.0, 8.0, 11.0];
 /// Woher die Wellen kommen, vom Bug aus, und der Windwinkel dazu. Gegen die Welle ist es ein Kreuzkurs
 const FROM: [(f64, f64); 5] = [(0.0, 45.0), (45.0, 45.0), (90.0, 90.0), (135.0, 135.0), (180.0, 165.0)];
+pub const FLUTTER: &str = "boats/obrigado_sail_flutter.csv";
 /// Steiler als Hs / Lp = 0,06 rechnet die lineare Theorie nichts Brauchbares und die See bricht (Setzung).
 /// Höhere Wellen bekommen die Bewegung der höchsten erlaubten, mit der Höhe hochgerechnet
 const STEEP: f64 = 0.06;
@@ -273,10 +287,10 @@ pub fn motion() -> Res<()> {
         let j = Jonswap { hs: hs.min(most), tp: *tp, gamma: 3.3 };
         let t = trip(&y, 16.0, *twa, sails, &Waves::sea(&j, from * DEG + PI, 2.0, f64::INFINITY, 32, *seed), true)?;
         let k = hs / hs.min(most);
-        Some([k * t.roll, k * t.pitch, k * t.cockpit * sim_core::units::G])
+        Some([k * t.roll, k * t.pitch, k * t.cockpit * sim_core::units::G, k * t.flutter[0], k * t.flutter[1]])
     });
     // Mittel der drei Seegänge
-    let cells: Vec<[f64; 3]> = runs
+    let cells: Vec<[f64; 5]> = runs
         .chunks(3)
         .map(|r| {
             let ok: Vec<_> = r.iter().flatten().collect();
@@ -298,6 +312,15 @@ pub fn motion() -> Res<()> {
             list(2, 2)
         ),
     )?;
+    let mut out = String::from(
+        "# Obrigado: Schwankung des scheinbaren Winds am Segel durch die Bewegung im Seegang, Effektivwert längs und quer, m/s.\n\
+         # Erzeugt mit `sailsim motion`, bei 16 kn Wind. from: woher die Wellen kommen, vom Bug aus\nhs_m,tp_s,from_deg,laengs,quer\n",
+    );
+    let seas = HS[1..].iter().flat_map(|h| TP.iter().flat_map(move |t| FROM.iter().map(move |f| (h, t, f.0))));
+    for ((h, t, f), c) in seas.zip(&cells) {
+        let _ = writeln!(out, "{h},{t},{f},{:.2},{:.2}", c[3], c[4]);
+    }
+    fs::write(FLUTTER, out)?;
     println!("{} Fahrten, {lost} gekentert", runs.len());
     Ok(())
 }
