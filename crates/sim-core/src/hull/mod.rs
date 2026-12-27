@@ -3,6 +3,7 @@
 //! stammen von dort; die ORC-Abschnitte sind die dort genannten.
 pub mod floating;
 pub mod form;
+pub mod immersion;
 pub mod mesh;
 
 use crate::boat::Boat;

@@ -44,14 +44,16 @@ fn response(y: &Yacht, omega: f64, dir: f64) -> [f64; 2] {
 }
 
 pub struct Tow {
-    /// davon Druckintegration, Strahlung, Beugung, eigene Wellen an der Wasserlinie
-    parts: [f64; 4],
+    /// davon Druckintegration, Strahlung, Beugung, eigene Wellen an der Wasserlinie, tiefes Eintauchen
+    parts: [f64; 5],
     /// mittlere Bremskraft, N
     drag: f64,
     /// Zusatzwiderstand aus der abgestrahlten Energie, N
     pub energy: f64,
     heave: f64,
     pitch: f64,
+    /// Wasserstand am Bug vom tiefsten bis zum höchsten Wert, mit eigenen Wellen, m
+    bow: f64,
 }
 
 fn tow(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f64)>) -> Tow {
@@ -70,6 +72,7 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
             Component::Radiation,
             Component::Diffraction,
             Component::OwnWaves,
+            Component::Immersion,
             Component::Munk,
         ],
     );
@@ -102,7 +105,8 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
     let (mut force, mut square) = (0.0, vec![0.0; xs.len()]);
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     let depth = 0.5 * y.boat.hull.tc;
-    let mut parts = [0.0; 4];
+    let mut parts = [0.0; 5];
+    let mut bow = (f64::MAX, f64::MIN);
     for i in 0..settle + count {
         s.step(&w, &calm);
         s.state.nu[0] = speed;
@@ -118,9 +122,23 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
             .filter(|c| s.enabled.get(**c))
             .fold([0.0; 6], |a: Vec6, c| core::array::from_fn(|j| a[j] + o.loads[*c as usize][j]));
         force -= s.state.q.rotate(split(&sum).0).x / count as f64;
-        let named = [Component::Hydrostatics, Component::Radiation, Component::Diffraction, Component::OwnWaves];
+        let named = [
+            Component::Hydrostatics,
+            Component::Radiation,
+            Component::Diffraction,
+            Component::OwnWaves,
+            Component::Immersion,
+        ];
         for (p, c) in parts.iter_mut().zip(named) {
             *p -= s.state.q.rotate(split(&o.loads[c as usize]).0).x / count as f64;
+        }
+        if let Some(sea) = &y.sea {
+            let levels = sea.levels(&w, s.state.pos, s.state.q, speed, s.time);
+            let x = 0.5 * y.boat.hull.lwl;
+            let p = s.state.pos + s.state.q.rotate(Vec3::new(x, 0.0, 0.0));
+            let own = sea.own_at(&sea.own(&levels, &s.state.memory, speed), x);
+            let h = p.z + w.elevation(p.x, p.y, s.time) + 0.5 * (own[0] + own[1]);
+            bow = (bow.0.min(h), bow.1.max(h));
         }
         let (v, r) = split(&s.state.nu);
         for (x, q) in xs.iter().zip(&mut square) {
@@ -138,7 +156,14 @@ pub fn tow_at(y: &Yacht, sections: &[Vec<f64>], speed: f64, wave: Option<(f64, f
     // wirkt in Laufrichtung der Welle, längs bleibt davon cos μ
     let energy =
         k * mu.cos() / (2.0 * encounter) * damping.iter().zip(&square).map(|(b, q)| b * 2.0 * q * dx).sum::<f64>();
-    Tow { parts, drag: force, energy, heave: 0.5 * (hi[0] - lo[0]) / a, pitch: 0.5 * (hi[1] - lo[1]) / (a * k) }
+    Tow {
+        bow: bow.1 - bow.0,
+        parts,
+        drag: force,
+        energy,
+        heave: 0.5 * (hi[0] - lo[0]) / a,
+        pitch: 0.5 * (hi[1] - lo[1]) / (a * k),
+    }
 }
 
 struct Trip {
@@ -268,20 +293,21 @@ pub fn towing(y: &Yacht) -> Res<String> {
         "\n## Zusatzwiderstand gegen die Welle\n\nSchleppversuch bei 5 kn. „Simulation“: mittlere Kraft der Simulation gegenüber ruhigem \
          Wasser. „Energie“: abgestrahlte Leistung nach dem Ansatz von Gerritsma und Beukelman mit der Dämpfung je Rumpfabschnitt aus \
          Capytaine. Bewegungen je Amplitude beziehungsweise je Wellensteigung.\n\n\
-         | Wellenlänge m | Amplitude m | Tauchen | Stampfen | Simulation N | davon Druck | Strahlung | Beugung | Wasserlinie | Energie N | Verhältnis |\n\
-         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+         | Wellenlänge m | Amplitude m | Tauchen | Stampfen | Simulation N | davon Druck | Strahlung | Beugung | Wasserlinie | Eintauchen | Energie N | Verhältnis |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
     );
     for ((a, l), t) in cases.iter().zip(parallel(&cases, |c| tow(y, &sections, speed, Some(*c)))) {
         let d = t.drag - still.drag;
         let _ = writeln!(
             s,
-            "| {l} | {a} | {:.2} | {:.2} | {d:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} |",
+            "| {l} | {a} | {:.2} | {:.2} | {d:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {:.2} |",
             t.heave,
             t.pitch,
             t.parts[0] - still.parts[0],
             t.parts[1] - still.parts[1],
             t.parts[2] - still.parts[2],
             t.parts[3] - still.parts[3],
+            t.parts[4] - still.parts[4],
             t.energy,
             d / t.energy
         );
@@ -302,14 +328,14 @@ pub fn towing(y: &Yacht) -> Res<String> {
         "\n## Zusatzwiderstand gegen Messungen\n\nZwei Yachtrümpfe der Delfter Reihe im Schlepptank (Bordogna 2013), Froude-Zahl 0,325, \
          für die Obrigado also {:.1} kn und {a:.2} m Amplitude. R/(ρ g L a²). Die Obrigado (Breite/Länge {:.2}) ist keiner der beiden \
          Rümpfe (0,36 und 0,24); der Vergleich zeigt Größe und Verlauf, nicht mehr.\n\n\
-         | Wellenlänge/LWL | Tank, breit | Tank, schmal | Simulation | davon Druck | Strahlung | Beugung | Wasserlinie | Energie |\n\
-         |--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+         | Wellenlänge/LWL | Tank, breit | Tank, schmal | Simulation | davon Druck | Strahlung | Beugung | Wasserlinie | Eintauchen | Energie |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
         speed / REF_KNOT,
         y.boat.hull.bwl / l
     );
     let unit = sim_core::units::RHO_WATER * 9.81 * l * a * a;
     for (r, t) in table.iter().zip(runs) {
-        let p: Vec<String> = (0..4).map(|k| format!("{:.2}", (t.parts[k] - still.parts[k]) / unit)).collect();
+        let p: Vec<String> = (0..5).map(|k| format!("{:.2}", (t.parts[k] - still.parts[k]) / unit)).collect();
         let _ = writeln!(
             s,
             "| {} | {:.2} | {:.2} | **{:.2}** | {} | {:.2} |",
@@ -319,6 +345,46 @@ pub fn towing(y: &Yacht) -> Res<String> {
             (t.drag - still.drag) / unit,
             p.join(" | "),
             t.energy / unit
+        );
+    }
+
+    // --- Hohe Wellen
+    let high = [(13.5, 0.13), (13.5, 0.25), (13.5, 0.4), (18.0, 0.13), (18.0, 0.3), (18.0, 0.5)].into_iter().chain([
+        (27.0, 0.13),
+        (27.0, 0.5),
+        (27.0, 0.8),
+        (36.0, 0.5),
+        (36.0, 1.0),
+    ]);
+    let cases: Vec<(f64, f64, bool)> = high.flat_map(|(l, a)| [(l, a, false), (l, a, true)]).collect();
+    let mut linear = y.clone();
+    linear.sections = None;
+    let runs = parallel(&cases, |(l, a, deep)| tow(if *deep { y } else { &linear }, &sections, speed, Some((*a, *l))));
+    let _ = write!(
+        s,
+        "\n## Hohe Wellen\n\nWie oben bei {:.1} kn, mit wachsender Höhe, ohne und mit tiefem Eintauchen. R/(ρ g L a²); bliebe die \
+         Kraft quadratisch, stünde je Wellenlänge immer dieselbe Zahl. Beiwert am Bug nach Hengelmolen und Wellens (2022): \
+         R L/(ρ g B² (H/2)²) mit der Wasserhöhe H am Bug, dort im Tank über Fahrt und Steilheit fast konstant.\n\n\
+         | Wellenlänge m | Höhe m | Tauchen ohne | mit | Stampfen ohne | mit | R N ohne | mit | R/(ρ g L a²) ohne | mit | Wasser am Bug m | Beiwert am Bug |\n\
+         |--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|\n",
+        speed / REF_KNOT
+    );
+    for (c, t) in cases.chunks(2).zip(runs.chunks(2)) {
+        let (length, a) = (c[0].0, c[0].1);
+        let unit = sim_core::units::RHO_WATER * 9.81 * l * a * a;
+        let [r, q] = [&t[0], &t[1]].map(|t| t.drag - still.drag);
+        let _ = writeln!(
+            s,
+            "| {length} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {r:.0} | {q:.0} | {:.2} | **{:.2}** | {:.2} | {:.2} |",
+            2.0 * a,
+            t[0].heave,
+            t[1].heave,
+            t[0].pitch,
+            t[1].pitch,
+            r / unit,
+            q / unit,
+            t[1].bow,
+            q * l / (sim_core::units::RHO_WATER * 9.81 * y.boat.hull.bwl.powi(2) * (0.5 * t[1].bow).powi(2))
         );
     }
     Ok(s)

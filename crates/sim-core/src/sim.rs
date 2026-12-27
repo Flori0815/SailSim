@@ -10,6 +10,7 @@ use crate::foil::strips::{rudder_rate, Gamma, Planform, Strips, N_STRIPS};
 use crate::foil::Foil;
 use crate::hull::floating::Floating;
 use crate::hull::form::{HullForm, Resolution};
+use crate::hull::immersion::{Plunge, Sections, Wet};
 use crate::hull::{Hydro, HydroForces};
 use crate::interp::Linear;
 use crate::math::*;
@@ -73,14 +74,25 @@ pub enum Component {
     Code0,
     WaveDrag,
     OwnWaves,
+    Immersion,
 }
 
-pub const N_COMP: usize = 24;
+pub const N_COMP: usize = 25;
 
 /// Wellen über einen Zeitschritt gehalten: an den Ecken des Netzes und an der Wasserlinie
 struct Field {
     mesh: Vec<(f64, f64)>,
     levels: Vec<Level>,
+    sections: Vec<SectionWave>,
+}
+
+/// Ankommende Welle an einem Rumpfabschnitt
+struct SectionWave {
+    /// Wasser über der Konstruktionswasserlinie an Steuerbord und Backbord, ohne die Lage des Boots
+    elevation: [f64; 2],
+    /// Wasser auf der Mittellinie im Erdsystem
+    velocity: Vec3,
+    acceleration: Vec3,
 }
 
 /// Feste Felder von `Sim::snapshot`; danach je Komponente (längs N, nach Lee N,
@@ -116,6 +128,7 @@ impl Component {
         Self::Code0,
         Self::WaveDrag,
         Self::OwnWaves,
+        Self::Immersion,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -143,6 +156,7 @@ impl Component {
             Self::Code0 => "Code 0 (Streifen)",
             Self::WaveDrag => "Zusatzwiderstand Seegang (nur Polaren)",
             Self::OwnWaves => "Eigene Wellen an der Wasserlinie",
+            Self::Immersion => "Tiefes Eintauchen",
         }
     }
 }
@@ -198,6 +212,8 @@ pub struct Yacht {
     pub total_mass: Mat6,
     /// Strahlung und Beugung (M7); `None` = Dämpfung aus Lehr-Maßen
     pub sea: Option<Seakeeping>,
+    /// Zusatzmasse der Rumpfabschnitte über der Eintauchung, zusammen mit `sea`
+    pub sections: Option<Sections>,
 }
 
 impl Yacht {
@@ -229,6 +245,7 @@ impl Yacht {
             foil_mass,
             total_mass,
             sea: None,
+            sections: None,
         }
     }
 
@@ -240,6 +257,8 @@ impl Yacht {
             return Err("Seegang braucht das Rumpfnetz".into());
         }
         let sea = Seakeeping::parse(text)?;
+        let hull = HullForm::fit(&self.boat.hull, Resolution::default())?.hull;
+        self.sections = Some(Sections::new(&hull, sea.added_mass[2][2]));
         for i in 0..6 {
             for j in 0..6 {
                 let d = sea.added_mass[i][j] - self.hull_added_mass[i][j];
@@ -250,6 +269,21 @@ impl Yacht {
         self.damping = [0.0; 2];
         self.sea = Some(sea);
         Ok(self)
+    }
+
+    fn section_waves(&self, water: &impl WaterSurface, pos: Vec3, q: Quat, t: f64) -> Vec<SectionWave> {
+        let Some(s) = &self.sections else { return vec![] };
+        let at = |(i, x): (usize, f64)| {
+            let elevation = [1.0, -1.0].map(|side| {
+                let p = pos + q.rotate(Vec3::new(x, side * s.reach(i), 0.0));
+                water.elevation(p.x, p.y, t)
+            });
+            let mut p = pos + q.rotate(Vec3::new(x, 0.0, 0.0));
+            // An der Oberfläche: Der Abschnitt trifft dort auf das Wasser
+            p.z = -0.5 * (elevation[0] + elevation[1]);
+            SectionWave { elevation, velocity: water.velocity(p, t), acceleration: water.acceleration(p, t) }
+        };
+        s.stations().enumerate().map(at).collect()
     }
 
     /// Stufe M4: Segelstreifen statt ORC-Beiwerten, auf jeder Stufe des Rumpfs
@@ -508,7 +542,11 @@ impl Sim {
                 let mid = self.state.pos + q.rotate(v) * h;
                 let (q, t) = (q.axpy(h, q.rate(w)).normalized(), self.time + h);
                 let levels = self.yacht.sea.as_ref().map(|s| s.levels(water, mid, q, self.state.slow[0], t));
-                Some(Field { mesh: f.mesh.wave_field(mid, q, water, t), levels: levels.unwrap_or_default() })
+                Some(Field {
+                    mesh: f.mesh.wave_field(mid, q, water, t),
+                    levels: levels.unwrap_or_default(),
+                    sections: self.yacht.section_waves(water, mid, q, t),
+                })
             }
             _ => None,
         };
@@ -769,6 +807,7 @@ impl Sim {
             );
         }
         let (mut memory_rate, mut slow_rate) = ([0.0; N_MEMORY], [0.0; 2]);
+        let mut plunge = Plunge::default();
         if let Some(sea) = &y.sea {
             let (radiated, rate) = sea.radiation(&s.memory, &s.nu);
             loads[Component::Radiation as usize] = radiated;
@@ -782,13 +821,17 @@ impl Sim {
                 f = add6(&f, &join(side, r.cross(side)));
             }
             loads[Component::Diffraction as usize] = f;
-            loads[Component::OwnWaves as usize] = match field {
-                Some(w) => sea.waterline(s.pos, s.q, &w.levels, &s.memory, s.slow[0]),
+            let (now_levels, now_sections);
+            let (levels, waves) = match field {
+                Some(w) => (&w.levels, &w.sections),
                 None => {
-                    let levels = sea.levels(water, s.pos, s.q, s.slow[0], t);
-                    sea.waterline(s.pos, s.q, &levels, &s.memory, s.slow[0])
+                    now_levels = sea.levels(water, s.pos, s.q, s.slow[0], t);
+                    now_sections = y.section_waves(water, s.pos, s.q, t);
+                    (&now_levels, &now_sections)
                 }
             };
+            let own = sea.own(levels, &s.memory, s.slow[0]);
+            loads[Component::OwnWaves as usize] = sea.waterline(s.pos, s.q, levels, &own);
             // Munk-Moment des schwankenden Anstellwinkels. Stationär hebt es die Spiegelung
             // an der Oberfläche auf. Anströmung gemittelt über zwei Punkte des Rumpfs.
             let quarter = 0.25 * y.boat.hull.lwl;
@@ -807,6 +850,32 @@ impl Sim {
             }
             loads[Component::Munk as usize][4] += (a[2][2] - a[0][0]) * v_body.x * (w - s.slow[1]);
             slow_rate = [(speed - s.slow[0]) / SLOW, (w - s.slow[1]) / SLOW];
+            if let Some(sections) = &y.sections {
+                let up = s.q.unrotate(Vec3::Z);
+                let flow: Vec<f64> = waves.iter().map(|e| s.q.unrotate(e.velocity).z).collect();
+                let xs: Vec<f64> = sections.stations().collect();
+                let wet: Vec<Wet> = sections
+                    .stations()
+                    .zip(waves)
+                    .enumerate()
+                    .map(|(i, (x, e))| {
+                        let (own, half) = (sea.own_at(&own, x), sections.reach(i));
+                        let height = [1.0, -1.0].map(|side| s.pos.z + up.dot(Vec3::new(x, side * half, 0.0)));
+                        Wet {
+                            height: core::array::from_fn(|k| height[k] + e.elevation[k] + own[k]),
+                            // Gleichförmige Fahrt mit Trimm taucht nicht ein
+                            speed: v_body.z - w_body.y * x - flow[i] - s.slow[1],
+                            water_accel: s.q.unrotate(e.acceleration).z,
+                            gradient: {
+                                let (lo, hi) = (i.saturating_sub(1), (i + 1).min(xs.len() - 1));
+                                (flow[hi] - flow[lo]) / (xs[hi] - xs[lo])
+                            },
+                        }
+                    })
+                    .collect();
+                plunge = sections.plunge(v_body.x, w_body.y, &wet);
+                loads[Component::Immersion as usize] = plunge.load;
+            }
         }
         let mut track_loads = [[0.0; 6]; N_COMP];
         let mut sum = [0.0; 6];
@@ -825,7 +894,21 @@ impl Sim {
         let rhs = add6(&sum, &scale6(&cor, -1.0));
 
         let yaw_rate = ideal_helm_yaw_rate(yaw + ref_drift, self.controls.course);
-        let (accel, reactions) = constrained_accel(&y.total_mass, &rhs, s, &self.locks, yaw_rate);
+        let mut mass = y.total_mass;
+        if self.enabled.get(Component::Immersion) {
+            for (m, p) in mass.iter_mut().flatten().zip(plunge.mass.iter().flatten()) {
+                *m += p;
+            }
+        }
+        let (accel, reactions) = constrained_accel(&mass, &rhs, s, &self.locks, yaw_rate);
+        // Trägheit des zusätzlich mitgerissenen Wassers: steckt in der Masse, in der Bilanz als Kraft
+        {
+            let i = Component::Immersion as usize;
+            loads[i] = add6(&loads[i], &scale6(&mul6(&plunge.mass, &accel), -1.0));
+            let (force, moment) = split(&loads[i]);
+            let w = s.q.rotate(force);
+            track_loads[i] = [w.dot(along), w.dot(across_lee), w.z, lee * moment.x, moment.y, lee * moment.z];
+        }
 
         let track = yaw + ref_drift;
         let (command, pilot_rate) = match self.controls.helm {

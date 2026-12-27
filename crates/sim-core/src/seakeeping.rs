@@ -330,6 +330,23 @@ impl Seakeeping {
         self.stations.iter().map(one).collect()
     }
 
+    /// Eigene Wellen des Boots je Abschnitt der Wasserlinie, gebeugt und abgestrahlt
+    pub fn own(&self, levels: &[Level], x: &Memory, speed: f64) -> Vec<f64> {
+        self.radiated(x, speed).iter().zip(levels).map(|(r, l)| r + l.1).collect()
+    }
+
+    /// Eigene Wellen bei `x` an Steuerbord und Backbord; vor und hinter der Wasserlinie
+    /// gilt der Wert am Ende
+    pub fn own_at(&self, own: &[f64], x: f64) -> [f64; 2] {
+        let half = &self.stations[..self.stations.len() / 2];
+        if half.len() < 2 {
+            return [0.0; 2];
+        }
+        let i = half.partition_point(|s| s.r.x < x).clamp(1, half.len() - 1);
+        let f = ((x - half[i - 1].r.x) / (half[i].r.x - half[i - 1].r.x)).clamp(0.0, 1.0);
+        [0, half.len()].map(|k| own[k + i - 1] * (1.0 - f) + own[k + i] * f)
+    }
+
     /// Druck der eigenen Wellen zwischen Konstruktionswasserlinie und wirklicher Oberfläche.
     ///
     /// Die Druckintegration reicht nur bis zur ankommenden Welle, Strahlung und Beugung nur bis
@@ -337,12 +354,12 @@ impl Seakeeping {
     /// zusätzlich benetzt oder freilegt: ½ρg ζ² je Meter Wasserlinie mit der Höhe ζ über der
     /// Linie am Rumpf, abzüglich desselben Terms ohne eigene Wellen. Im Mittel ist das der
     /// Wasserlinienterm des Zusatzwiderstands (docs/validierung.md, M7).
-    pub fn waterline(&self, pos: Vec3, q: Quat, levels: &[Level], x: &Memory, speed: f64) -> Vec6 {
+    pub fn waterline(&self, pos: Vec3, q: Quat, levels: &[Level], own: &[f64]) -> Vec6 {
         let mut f = [0.0; 6];
-        for ((s, l), own) in self.stations.iter().zip(levels).zip(self.radiated(x, speed)) {
+        for ((s, l), own) in self.stations.iter().zip(levels).zip(own) {
             let depth = (pos + q.rotate(s.r)).z + l.0;
             let g = |z: f64| head(z, s.freeboard, s.draft);
-            let force = s.n * (-RHO_WATER * G * (g(depth + l.1 + own) - g(depth)));
+            let force = s.n * (-RHO_WATER * G * (g(depth + own) - g(depth)));
             f = add6(&f, &join(force, s.r.cross(force)));
         }
         f

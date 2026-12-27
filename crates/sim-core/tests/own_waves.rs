@@ -93,11 +93,12 @@ fn waterline_load_vanishes_in_calm_water_and_mirrors() {
     assert!(s.has_waterline());
     let (rest, q) = ([0.0; N_MEMORY], Quat::default());
     let calm = s.levels(&FlatWater, Vec3::ZERO, q, 3.0, 0.0);
-    assert!(s.waterline(Vec3::new(0.0, 0.0, 0.1), q, &calm, &rest, 3.0).iter().all(|f| f.abs() < 1e-9));
+    assert!(s.waterline(Vec3::new(0.0, 0.0, 0.1), q, &calm, &s.own(&calm, &rest, 3.0)).iter().all(|f| f.abs() < 1e-9));
     let load = |dir: f64| {
         let mut w = Waves::new(DEEP);
         w.add(0.3, 2.2, dir, 0.4);
-        s.waterline(Vec3::ZERO, q, &s.levels(&w, Vec3::ZERO, q, 3.0, 0.7), &rest, 3.0)
+        let levels = s.levels(&w, Vec3::ZERO, q, 3.0, 0.7);
+        s.waterline(Vec3::ZERO, q, &levels, &s.own(&levels, &rest, 3.0))
     };
     let (a, b) = (load(2.3), load(-2.3));
     let size = a.iter().fold(0.0f64, |m, f| m.max(f.abs()));

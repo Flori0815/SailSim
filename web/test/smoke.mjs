@@ -10,8 +10,9 @@ import { preview } from "vite";
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const shots = process.env.SHOTS;
+const port = Number(process.env.PORT ?? 4179);
 
-const server = await preview({ root: `${root}web`, preview: { port: 4179, strictPort: true, host: "127.0.0.1" } });
+const server = await preview({ root: `${root}web`, preview: { port, strictPort: true, host: "127.0.0.1" } });
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 
 async function open(options, host, query = "") {
@@ -31,7 +32,7 @@ async function open(options, host, query = "") {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-  await page.goto(`http://${host}:4179/${query}`);
+  await page.goto(`http://${host}:${port}/${query}`);
   await page
     .waitForFunction(() => /\d/.test(document.querySelector("#g-speed")?.textContent ?? ""), null, { timeout: 15000 })
     .catch(async () => assert.fail(`Start: ${await page.textContent("#notice")} ${errors.join(" ")}`));
@@ -237,7 +238,7 @@ async function obrigado() {
   await t.click("Rechenleistung messen");
   await t.page.waitForSelector("#bench[data-factor]", { timeout: 15000 });
   console.log(`im Seegang: ${await t.page.textContent("#bench")}`);
-  const text = await (await t.page.request.get("http://localhost:4179/lizenzen.txt")).text();
+  const text = await (await t.page.request.get(`http://localhost:${port}/lizenzen.txt`)).text();
   assert.ok(text.includes("Marin Lauber") && text.includes("three.js authors"));
   await t.click("YD-41");
   await t.page.waitForURL(/boot=yd41/);
@@ -307,7 +308,7 @@ async function offline() {
   const context = await browser.newContext();
   await context.route("https://raw.githubusercontent.com/**", (r) => r.abort());
   const page = await context.newPage();
-  await page.goto("http://127.0.0.1:4179/");
+  await page.goto(`http://127.0.0.1:${port}/`);
   await page.getByText("Start fehlgeschlagen").waitFor({ timeout: 15000 });
   await context.close();
 }
