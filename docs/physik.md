@@ -56,6 +56,7 @@ und das Gewicht der Crew im Cockpit, siehe [Lage in Fahrt](validierung.md#lage-i
 α_i enthält Bootsgeschwindigkeit, Drehung (ω×r), Wasserbewegung und den Abwind aller
 Wirbel. Damit kommen induzierter Widerstand, Rolldämpfung und Kielabwind am
 Ruder ohne eigene Beiwerte heraus. Der Nachlauf liegt gerade in Längsrichtung.
+Am Ruder zählt zur Wasserhöhe die eigene Heckwelle (`tools/own_wave.py`, siehe validierung.md).
 
 `foil/polar.rs`: XFOIL (`tools/make_polars.py`, `foils/*.csv`), hinter dem letzten
 Punkt Viterna, jenseits 90° gespiegelt.

@@ -295,6 +295,54 @@ achtern. Das Heck bleibt dabei spitz, statt breit auszulaufen. Mit dieser Form l
 Wellen ohne den Anteil fürs tiefe Eintauchen davon, und am Wind kostete 1,2 m Welle rund 1 kn mehr. An der Schwimmlage in glattem Wasser änderte sie fast nichts (höchstens 0,15°).
 Deshalb bleibt `lcb = 0`. Besser würde es nur mit Spanten aus einem Linienriss.
 
+### Heckwelle am Ruder
+
+Anlass: Im Simulator war das Ruder oft oben zu sehen. Im Riss endet das Blatt genau an der Wasserlinie, jede kleine Hebung
+legt es also frei. Die Bewegung des Boots war nicht das Problem, es fehlte Wasser: In Fahrt steht am Heck die eigene
+Heckwelle. Der Kern kannte sie nicht, und die Anzeige setzte dort eine erfundene Welle hin, bei 6 kn sogar ein Tal.
+
+**Ansatz** (`tools/own_wave.py`): lineare Theorie des schlanken Schiffs (Michell) für die Form der Wellen, mit dem Rumpf des Kerns. Der
+Wellenwiderstand wächst mit dem Quadrat der Höhe. Für den breiten Rumpf gibt die Theorie zu viel davon, deshalb ist die Höhe mit
+√(Restwiderstand / Michell) verkleinert (0,57 bis 1,0). Das ist kein am Ergebnis eingestellter Faktor, beide Werte stehen vorher fest.
+Gekrängt liegt der Rumpf nach Lee versetzt im Wasser und mit ihm der Wellenberg, das Ruder steht dann daneben. Dafür wird der gedrehte
+Rumpf mit gleichem Volumen gerechnet, die Verkleinerung bleibt die von aufrecht (Annahme).
+
+| Wasser am Ruder cm, bei kn | 3,7 | 4,6 | 5,5 | 6,4 | 7,3 | 8,2 |
+|--|--:|--:|--:|--:|--:|--:|
+| aufrecht | 0 | 4 | 15 | 28 | 45 | 46 |
+| 15° Krängung | −1 | 6 | 22 | 37 | 49 | 40 |
+| 30° Krängung | 2 | 11 | 15 | 20 | 23 | 7 |
+| 45° Krängung | 2 | 0 | 1 | 11 | 17 | 5 |
+
+**Probe** am Wigley-Rumpf (ohne Verkleinerung): Wasserhöhe am Rumpf in Promille der Länge, gemessen / gerechnet, über x/L (−0,5 = Bug). Messung:
+Kajitani u. a. 1983, abgelesen aus Bild 2 von [arXiv:2610.14027](https://arxiv.org/abs/2610.14027).
+
+| Fn | -0.45 | -0.40 | -0.30 | -0.20 | +0.00 | +0.20 | +0.40 | +0.50 |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 0.25 | 12 / 10 | 3 / 7 | −5 / −7 | −1 / −3 | −2 / 0 | −3 / −3 | 0 / −0 | 7 / 0 |
+| 0.267 | 12 / 10 | 5 / 8 | −6 / −5 | −4 / −6 | −0 / 2 | −3 / −4 | 0 / 1 | 6 / 4 |
+| 0.289 | 14 / 10 | 8 / 10 | −6 / −2 | −6 / −8 | −0 / 1 | −3 / −2 | −2 / −4 | 7 / 2 |
+| 0.316 | 16 / 11 | 10 / 11 | −4 / 2 | −8 / −9 | −2 / −4 | −1 / 1 | −3 / −4 | −4 / −2 |
+
+Die Wellen liegen richtig, die Spitze am Bug ist rund ein Drittel zu niedrig, direkt am Heck meist auch.
+
+**Wirkung.** Im Kern taucht das Ruder entsprechend tiefer ein (`[dynamics] stern_wave`), am Wind bei 14 kn sinkt die Ruderlage von
+3,0° auf 2,6°, die Fahrt bleibt gleich. Die Anzeige nutzt dasselbe Wellenbild. Anteil der Zeit, in der die Oberkante des Ruders frei liegt:
+
+| Fall | ohne | mit Heckwelle |
+|---|--:|--:|
+| nur Fock, 18 kn, TWA 57°, Welle 1,5 m / 5 s, 5,2 kn Fahrt | 44 % | 17 % |
+| dasselbe mit 6 s, 6,0 kn Fahrt | 49 % | 3 % |
+| 14 kn, TWA 50°, Welle 1 m | 74 % | 12 % |
+| 14 kn, TWA 90°, Welle 1 m | 62 % | 8 % |
+| 12 kn, TWA 90°, glatt | 100 % | 0 % |
+
+In kurzer, steiler Welle und bei wenig Fahrt bleibt das Ruder also zeitweise oben frei. Das ist bei dieser Ruderlage zu erwarten.
+
+**Grenzen.** Eine Messung an der Obrigado gibt es nicht. Die Theorie kennt weder den flachen Überhang über dem Ruder noch
+die Abdrift. Auf Auftrieb und Trimm wirkt die Welle nicht zusätzlich, das steckt schon in der gemessenen Lage in Fahrt.
+Am Boot prüfbar: Wie weit steht das Wasser bei 6 und 7 kn am Spiegel hoch? Ein Foto von achtern genügt.
+
 **Nebenbefund.** In `tools/seakeeping.py` hatte die Kopplung von Tauchen und Stampfen das falsche Vorzeichen, und die Steifigkeit
 beim Stampfen galt um den Schwerpunkt statt um O. Bei symmetrischem Rumpf sind beide Terme nahezu null, die vorhandenen Daten ändert das nicht.
 
@@ -420,12 +468,15 @@ können etwas unvollkommenen Trimm schon enthalten.
 ### Großschot in der Hand
 
 In der Bö hält das Ruder ein überpresstes Boot nicht mehr, es schießt in den Wind. Eine gute Crew wirft vorher die Großschot los.
-Test `hand_trim.rs`, Bö auf das 1,4- bis 1,9-fache:
+Test `hand_trim.rs`, Bö auf das 1,4- bis 2,2-fache:
 
 | Segel | Schot fest: mittleres Anluven | Schot in der Hand |
 |---|--:|--:|
-| Beiwerte, 14 kn × 1,4 | 73,4° (geht durch den Wind) | 6,5° |
-| Streifen, 16 kn × 1,9 | 17,7° | 9,2° |
+| Beiwerte, 14 kn × 1,4 | 72,4° (geht durch den Wind) | 7,2° |
+| Streifen, 16 kn × 2,2 | 24,8° | 12,1° |
+
+Die Bö für die Streifen war vorher 1,9-fach. Mit der Heckwelle am Ruder luvt das Boot darin auch mit fester Schot nur noch 11,5° an;
+erst eine stärkere Bö zeigt den Unterschied.
 
 Danach kommt die Schot langsam wieder dicht. Im Browser und in allen Fahrten im Seegang ist das an.
 
@@ -471,7 +522,7 @@ Modell 18 bis 19 % unter dem schmalen Rumpf, also eher zu niedrig. Die Fahrt in 
 **Offen:**
 
 - Kein Wasser an Deck.
-- Die stehende Bugwelle in glattem Wasser fehlt, in ζ und beim Eintauchen.
+- Die stehende Bugwelle in glattem Wasser fehlt in ζ und beim Eintauchen. Am Ruder ist die eigene Welle enthalten.
 - Tauchen in kurzen Wellen (λ/LWL unter 1,5) ist kleiner als im Tank.
 - In sehr langen Wellen (über 30 m) ist die Kraft klein und teils leicht negativ (−38 N bei 36 m und 1 m Höhe, −155 N bei 2 m).
 - Für Wellen über 0,4 m Höhe gibt es keinen Vergleich mit einer gemessenen Yacht.
@@ -617,7 +668,7 @@ das Modell nicht. Polaren und Segelbetrieb sind unverändert.
 
 Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen
 kommen vom vereinfachten Rechenmodell, „Rechenmodell zeigen“ blendet es ein. Auch Gischt,
-Schaum, Heckwelle und Kräuselung sind nur Anzeige und wirken nicht auf das Boot. Die großen
+Schaum und Kräuselung sind nur Anzeige und wirken nicht auf das Boot. Die großen
 Wellen sind dieselben wie in der Rechnung. Kiellinie und Lage des sichtbaren Rumpfs folgen dem Riss; er saß bis dahin
 8 cm zu weit achtern.
 

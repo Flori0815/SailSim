@@ -108,3 +108,15 @@ pitch_damping = 0.3    # Setzung, nur transient
 keel_x = 0.02          # RISS, Mitte der Kielsehne auf halber Höhe
 rudder_x = -5.20       # RISS; das Ruder steht hinter der Wasserlinie
 sail_x = 0.49          # aus der Mastlage 1,10 m vor O (RISS)
+# Froude-Zahl, dann Höhe der eigenen Heckwelle am Ruder in m bei 0°, 15°, 30° und 45° Krängung: gerechnet mit tools/own_wave.py
+stern_wave = [
+  [0.20, 0.002, -0.011, 0.023, 0.017],
+  [0.25, 0.037, 0.059, 0.113, -0.003],
+  [0.30, 0.148, 0.216, 0.149, 0.010],
+  [0.35, 0.281, 0.367, 0.196, 0.108],
+  [0.40, 0.450, 0.492, 0.227, 0.173],
+  [0.45, 0.458, 0.403, 0.067, 0.050],
+  [0.50, 0.409, 0.201, -0.161, -0.122],
+  [0.55, 0.341, -0.039, -0.363, -0.274],
+  [0.60, 0.259, -0.247, -0.486, -0.371],
+]

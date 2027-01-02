@@ -41,6 +41,7 @@ export function obrigado(): Look {
     ),
     bow: 4.1,
     stern: -4.7,
+    lwl: 9,
     beam: 1.0,
     eye: new THREE.Vector3(-5.3, 0.95, -2.75),
     luff: [(z) => mastX(z) - 0.11 - ORIGIN, (z) => stay(z) - 0.03 - ORIGIN, (z) => 11.95 + ((mastX(16.2) + 0.2 - 11.95) * (z - 1.75)) / 14.45 - ORIGIN],

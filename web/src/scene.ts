@@ -24,6 +24,8 @@ export interface Look {
   /** Wasserlinie: Bug, Heck, halbe Breite am Heck */
   bow: number;
   stern: number;
+  /** Länge der Wasserlinie, m */
+  lwl: number;
   beam: number;
   /** Auge an Bord auf der Steuerbordseite, wechselt nach Luv */
   eye: THREE.Vector3;
@@ -104,6 +106,7 @@ export class Scene {
   /** Der Start ist immer zäh */
   private nextRelief = performance.now() + 8000;
   private foamAt = new THREE.Vector3();
+  private heel = 0;
   private calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -296,6 +299,7 @@ export class Scene {
       ),
       bow,
       stern,
+      lwl: bow - stern,
       beam: 0.8 * halfBeam(stern),
       eye: new THREE.Vector3(stern + 0.3, 0.95, -3),
       move(r, b) {
@@ -535,10 +539,13 @@ export class Scene {
     this.drawn = s[0];
     const look = this.look!;
     if (dt === 0) return;
+    // Das eigene Wellensystem folgt der mittleren Krängung, nicht jedem Rollen
+    const heel = Math.atan2(2 * (s[4] * s[5] + s[6] * s[7]), 1 - 2 * (s[5] ** 2 + s[6] ** 2)) / DEG;
+    this.heel += (heel - this.heel) * (dt < 0 || dt > 2 ? 1 : Math.min(1, dt / 3));
     if (dt < 0 || dt > 2) {
       this.spray.clear();
       this.foamAt.copy(pos);
-      this.water.draw(this.renderer, pos.x, pos.z, -1, this.yaw, 0, 2 * look.bow);
+      this.water.draw(this.renderer, pos.x, pos.z, -1, this.yaw, 0, look.lwl, this.heel);
       return;
     }
     const way = pos.clone().sub(this.foamAt);
@@ -559,7 +566,7 @@ export class Scene {
     const to = (twd + 180) * DEG;
     const wind = new THREE.Vector3(Math.cos(to), 0, Math.sin(to)).multiplyScalar(tws * KNOT);
     if (!this.calm && !this.raw) this.spray.step(dt, look.probes, this.boat, this.speed, wind, this.water);
-    this.water.draw(this.renderer, pos.x, pos.z, dt, this.yaw, v, 2 * look.bow);
+    this.water.draw(this.renderer, pos.x, pos.z, dt, this.yaw, v, look.lwl, this.heel);
   }
 
   render(s: Float64Array | undefined, tws: number, twd: number) {

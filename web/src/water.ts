@@ -1,10 +1,13 @@
 /**
- * Wasser: Die Wellen kommen aus der Simulation und tragen das Boot. Kräuselung, Spiegelung,
- * Schaum, Bugwelle und Kielwasser sind nur Zierde und wirken nicht auf das Boot zurück.
+ * Wasser: Die Wellen kommen aus der Simulation und tragen das Boot. Kräuselung,
+ * Spiegelung und Schaum sind nur Zierde. Die eigenen Wellen des Boots sind gerechnet.
  */
 import * as THREE from "three";
+import OWN from "./obrigado/own_wave.json";
 import { SKY_GLSL } from "./sky";
 
+/** Wasserlinie der Obrigado, m: dafür gilt own_wave.json */
+const LWL = 9;
 export const N_WAVES = 32;
 /** Wellen laufen in der Ferne aus: dort ist das Netz zu grob */
 const FADE = [90, 320];
@@ -132,9 +135,47 @@ class Foam {
   }
 }
 
+/**
+ * Eigene Wellen des Boots in Fahrt, gerechnet für den Rumpf der Obrigado (tools/own_wave.py). Am Ruder rechnet die
+ * Physik mit derselben Höhe. Andere Boote: im Maßstab der Wasserlinie bei gleicher Froude-Zahl
+ */
+class OwnWave {
+  private data = new Uint16Array(OWN.x[2] * OWN.y[2]);
+  readonly texture = new THREE.DataTexture(this.data, OWN.y[2], OWN.x[2], THREE.RedFormat, THREE.HalfFloatType);
+  private shown = [0, 0];
+
+  constructor() {
+    this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
+    this.texture.needsUpdate = true;
+  }
+
+  /** Dazwischen linear, unter der ersten Fahrt gegen null, über den letzten Werten konstant. Krängung in Grad */
+  set(froude: number, heel: number) {
+    if (Math.abs(froude - this.shown[0]) < 0.002 && Math.abs(heel - this.shown[1]) < 0.3) return;
+    this.shown = [froude, heel];
+    const v = Math.min(froude, OWN.froude.at(-1)!);
+    const i = Math.max(0, OWN.froude.findIndex((f) => v <= f));
+    const from = i ? OWN.froude[i - 1] : 0;
+    const t = (v - from) / (OWN.froude[i] - from);
+    const k = Math.min(OWN.heel.length - 1, Math.max(1, OWN.heel.filter((h) => h < heel).length)) - 1;
+    const u = Math.min(1, (heel - OWN.heel[k]) / (OWN.heel[k + 1] - OWN.heel[k]));
+    const parts = [[k, 1 - u], [k + 1, u]].flatMap(([h, a]) => [
+      { cm: OWN.cm[h][i], share: a * t },
+      ...(i ? [{ cm: OWN.cm[h][i - 1], share: a * (1 - t) }] : []),
+    ]);
+    for (let n = 0; n < this.data.length; n++) {
+      let z = 0;
+      for (const p of parts) z += p.share * p.cm[n];
+      this.data[n] = THREE.DataUtils.toHalfFloat(z / 100);
+    }
+    this.texture.needsUpdate = true;
+  }
+}
+
 export class Water {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly foam = new Foam();
+  private own = new OwnWave();
   /** kx, ky, Amplitude, Phase am Boot */
   private waves = Array.from({ length: N_WAVES }, () => new THREE.Vector4());
   private u: Record<string, THREE.IUniform>;
@@ -149,7 +190,8 @@ export class Water {
       wind: { value: new THREE.Vector2(0, 1) },
       gust: { value: 0 },
       crest: { value: 0 },
-      boat: { value: new THREE.Vector4(1, 0, 0, 9) },
+      boat: { value: new THREE.Vector4(1, 0, 1, 0) },
+      own: { value: this.own.texture },
       plain: { value: 0 },
     };
     this.mesh = new THREE.Mesh(
@@ -159,20 +201,16 @@ export class Water {
         side: THREE.DoubleSide,
         uniforms: this.u,
         vertexShader: /* glsl */ `
-          uniform vec4 waves[${N_WAVES}]; uniform vec2 origin; uniform vec4 boat; uniform float plain;
+          uniform vec4 waves[${N_WAVES}]; uniform vec2 origin; uniform vec4 boat; uniform sampler2D own; uniform float plain;
           varying vec2 p; varying vec3 at; varying vec2 slope; varying float height;
-          // Wellensystem des Boots, frei nachempfunden: boat = Bugrichtung, Fahrt, Länge
+          // Wellensystem des Boots: boat = Bugrichtung, Maßstab, Seite in Lee (0 = aus)
           float ship(vec2 q) {
-            float v = boat.z, len = boat.w;
-            vec2 b = vec2(dot(q, boat.xy), abs(dot(q, vec2(-boat.y, boat.x))));
-            float s = 0.5 * len - b.x;
-            if (s < -3.0 || s > 60.0) return 0.0;
-            float k = 9.81 / max(v * v, 1.0), power = min(v * v / 12.0, 1.4);
-            float arm = b.y - 0.30 * max(s, 0.0) - 0.75, w = 0.75 + 0.05 * max(s, 0.0);
-            float d = 0.26 * exp(-arm * arm / (w * w)) * exp(-max(s, 0.0) / 11.0) * smoothstep(-3.0, 0.3, s);
-            float inside = smoothstep(1.5, -1.5, b.y - 0.33 * s - 0.6);
-            d += 0.10 * cos(k * s) * inside * exp(-s / 26.0) * smoothstep(-1.0, 2.0, s);
-            return d * power;
+            vec2 b = vec2(dot(q, boat.xy), boat.w * dot(q, vec2(-boat.y, boat.x))) / boat.z;
+            vec2 g = (b - vec2(${OWN.x[0]}.0, ${OWN.y[0]}.0)) / vec2(${OWN.x[1]}, ${OWN.y[1]});
+            vec2 n = vec2(${OWN.x[2]}.0, ${OWN.y[2]}.0);
+            if (min(g.x, g.y) < 0.0 || g.x > n.x - 1.0 || g.y > n.y - 1.0) return 0.0;
+            float edge = smoothstep(0.0, 20.0, g.x) * smoothstep(0.0, 4.0, n.x - 1.0 - g.x) * smoothstep(0.0, 8.0, min(g.y, n.y - 1.0 - g.y));
+            return boat.z * edge * texture2D(own, (g.yx + 0.5) / n.yx).r;
           }
           void main() {
             vec2 q = position.xz; float eta = 0.0; slope = vec2(0.0);
@@ -180,7 +218,7 @@ export class Water {
               eta += w.z * cos(a); slope -= w.z * w.xy * sin(a); }
             float fade = 1.0 - smoothstep(${FADE[0]}.0, ${FADE[1]}.0, length(q));
             eta *= fade; slope *= fade; height = eta;
-            if (plain < 0.5 && dot(q, q) < 4900.0) {
+            if (boat.w != 0.0 && dot(q, q) < 4900.0) {
               float s = ship(q); eta += s;
               slope += vec2(ship(q + vec2(0.3, 0.0)) - s, ship(q + vec2(0.0, 0.3)) - s) / 0.3;
             }
@@ -277,8 +315,9 @@ export class Water {
     return this.waves.reduce((s, w) => s + w.z, 0);
   }
 
-  draw(renderer: THREE.WebGLRenderer, x: number, y: number, dt: number, heading: number, speed: number, length: number) {
-    this.u.boat.value.set(Math.cos(heading), Math.sin(heading), Math.max(speed, 0), length);
+  draw(renderer: THREE.WebGLRenderer, x: number, y: number, dt: number, heading: number, speed: number, lwl: number, heel: number) {
+    this.u.boat.value.set(Math.cos(heading), Math.sin(heading), lwl / LWL, heel < 0 ? -1 : 1);
+    this.own.set(Math.max(speed, 0) / Math.sqrt(9.81 * lwl), Math.abs(heel));
     this.u.foam.value = this.foam.step(renderer, x, y, dt);
   }
 

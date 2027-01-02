@@ -33,6 +33,7 @@ sailsim report-m7 [datei.md]                   Seegang: Bewegungen, Zusatzwiders
 sailsim wave-drag                              Zusatzwiderstand der Obrigado je Fahrt, Winkel und Wellenlänge
 sailsim polars                                 Polaren für Routing, schreibt polars/ (vorher scripts/fetch_orc_flying.sh)
 sailsim mesh BOOT                             Rumpfnetz für tools/seakeeping.py
+sailsim residuary BOOT                        Restwiderstand je Froude-Zahl für tools/own_wave.py
 sailsim tow                                    nur die Schleppversuche aus report-m7
 sailsim motion                                 Rollen und Beschleunigung im Seegang, schreibt polars/obrigado_motion.json
                                                und boats/obrigado_sail_flutter.csv (Wind am Segel, für polars)
@@ -89,6 +90,17 @@ fn strips(fit_gz: bool, change: impl Fn(&mut Boat)) -> Res<Yacht> {
     change(&mut b);
     let (k, r) = (read("foils/naca0020.csv")?, read("foils/naca0010.csv")?);
     Ok(Yacht::with_strips(b, tables()?, [&k, &r], fit_gz)?)
+}
+
+/// Restwiderstand aufrecht je Froude-Zahl, für `tools/own_wave.py`
+fn residuary(name: &str) -> Res<()> {
+    let y = Yacht::with_mesh(Boat::from_toml(&read(&format!("boats/{name}.toml"))?)?, tables()?)?;
+    for i in 4..=12 {
+        let froude = 0.05 * i as f64;
+        let v = froude * (sim_core::units::G * y.boat.hull.lwl).sqrt();
+        println!("{froude:.2} {:.1}", y.hydro.forces(v, 0.0, 0.0, 0.0, None).residuary);
+    }
+    Ok(())
 }
 
 /// Rumpf ohne Anhänge und Massendaten für tools/seakeeping.py
@@ -566,6 +578,7 @@ fn main() -> Res<()> {
         Some("report-m2") => report_m2(args.get(1))?,
         Some("report-m3") => report_m3(args.get(1))?,
         Some("mesh") => mesh(args.get(1).ok_or("Name des Boots fehlt")?)?,
+        Some("residuary") => residuary(args.get(1).ok_or("Name des Boots fehlt")?)?,
         Some("report-m7") => m7::report(args.get(1))?,
         Some("tow") => println!("{}", m7::towing(&m7::yacht("obrigado")?)?),
         Some("motion") => m7::motion()?,

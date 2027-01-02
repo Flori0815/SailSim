@@ -319,7 +319,7 @@ const all = [
     el("label", { className: "check" }, raw, "Rechenmodell zeigen"),
     el("p", {
       className: "hint",
-      textContent: "Rumpfnetz und Wellen, mit denen gerechnet wird. Bootsdetails, Bugwelle, Schaum und Gischt sind nur Bild und wirken nicht auf das Boot.",
+      textContent: "Rumpfnetz und Wellen, mit denen gerechnet wird. Die eigenen Wellen des Boots sind gerechnet und zählen am Ruder. Bootsdetails, Schaum und Gischt sind nur Bild.",
     }),
   ),
   group(

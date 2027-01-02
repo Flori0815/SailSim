@@ -212,6 +212,28 @@ pub struct DynamicsData {
     pub rudder_x: f64,
     /// Angriffspunkt der Segelkräfte vor O, m; ab M3 wirksam
     pub sail_x: f64,
+    /// Froude-Zahl, dann Höhe der eigenen Heckwelle am Ruder über Ruhewasser in m bei 0°, 15°, 30° und 45°
+    /// Krängung (`tools/own_wave.py`)
+    #[serde(default)]
+    pub stern_wave: Vec<[f64; 5]>,
+}
+
+impl DynamicsData {
+    /// Höhe der Heckwelle am Ruder, Krängung in rad. Dazwischen linear, unter der ersten Fahrt gegen null, über den
+    /// letzten Werten konstant
+    pub fn stern_wave(&self, froude: f64, heel: f64) -> f64 {
+        let h = (heel.abs() / (15.0 * DEG)).min(3.0);
+        let i = (h as usize).min(2);
+        let mut low = [0.0; 2];
+        for row in &self.stern_wave {
+            let high = [row[0], row[1 + i] + (h - i as f64) * (row[2 + i] - row[1 + i])];
+            if froude < high[0] {
+                return low[1] + (high[1] - low[1]) * (froude - low[0]).max(0.0) / (high[0] - low[0]);
+            }
+            low = high;
+        }
+        low[1]
+    }
 }
 
 impl Boat {

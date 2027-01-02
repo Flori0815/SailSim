@@ -829,11 +829,17 @@ impl Sim {
         loads[Component::Propulsion as usize][0] += self.controls.thrust;
         loads[Component::Munk as usize] = join(Vec3::ZERO, hull_munk);
         let mut gamma_rate = [0.0; N_STRIPS];
+        // Das eigene Wellensystem folgt der Fahrt, nicht dem Hin und Her in den Wellen
+        let steady = if y.sea.is_some() { s.slow[0] } else { speed };
+        let froude = steady.max(0.0) / libm::sqrt(G * y.boat.hull.lwl);
         if let Some(st) = &y.strips {
             let flow = |r: Vec3| v_body + w_body.cross(r) - s.q.unrotate(water.velocity(s.pos + s.q.rotate(r), t));
+            let d = &y.boat.dynamics;
+            let stern = d.stern_wave(froude, roll);
             let wet = |r: Vec3, dz: f64| {
                 let p = s.pos + s.q.rotate(r);
-                ((p.z + water.elevation(p.x, p.y, t)) / dz + 0.5).clamp(0.0, 1.0)
+                let own = if r.x < 0.5 * d.rudder_x { stern } else { 0.0 };
+                ((p.z + own + water.elevation(p.x, p.y, t)) / dz + 0.5).clamp(0.0, 1.0)
             };
             let l = st.evaluate(&s.gamma, s.rudder, flow, wet, 4.0 * self.dt);
             loads[Component::Keel as usize] = l.load[0];
@@ -869,8 +875,7 @@ impl Sim {
                 loads[i] = add6(&loads[i], &down(0.0, -c.mass * G * c.x * cos(roll)));
             }
             if let Some(r) = &y.running {
-                let v = if y.sea.is_some() { s.slow[0] } else { speed };
-                let [force, heeling, moment] = r.load(v.max(0.0) / libm::sqrt(G * y.boat.hull.lwl), roll);
+                let [force, heeling, moment] = r.load(froude, roll);
                 let i = Component::SpeedStability as usize;
                 let side = if roll < 0.0 { -heeling } else { heeling };
                 loads[i] = add6(&loads[i], &down(force, moment));
