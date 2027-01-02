@@ -144,6 +144,8 @@ def rao(info, A, B, X, omegas, betas):
     M = np.array([[m, 0, m * c[2]], [0, m, -m * c[0]], [m * c[2], -m * c[0], m * (k[1] ** 2 + c[0] ** 2 + c[2] ** 2)]])
     C = np.diag([0, *info["stiffness"]])
     C[1, 2] = C[2, 1] = info["c35"]
+    # Die Steifigkeit beim Stampfen kommt um den Schwerpunkt, alles andere gilt um O
+    C[2, 2] -= c[0] * info["c35"]
     out = []
     for i, w in enumerate(omegas):
         Z = -w * w * (M + A[i][np.ix_(q, q)]) - 1j * w * B[i][np.ix_(q, q)] + C
@@ -181,7 +183,7 @@ def main(name):
     print("Pole", np.round(poles, 3))
     D, FK = excitation(b, WAVES, BETA)
     # Hydrostatische Kopplung Tauchen-Stampfen aus der Wasserlinie
-    info["c35"] = RHO * G * m_x(b)
+    info["c35"] = -RHO * G * m_x(b)
     response = rao(info, *(np.array([np.interp(WAVES, OMEGA, M[:, i, j]) for i in range(6) for j in range(6)]).T.reshape(-1, 6, 6) for M in (A, B)), D + FK + foil_pressure(info["foils"], WAVES, BETA), WAVES, BETA)
     edges = np.linspace(b.mesh.vertices[:, 0].min(), b.mesh.vertices[:, 0].max(), 13)
     # Dämpfung und Zusatzmasse je Abschnitt, für den Zusatzwiderstand aus der Energiebilanz
@@ -225,7 +227,7 @@ def main(name):
 
 
 def m_x(b):
-    """∫ x dA der Wasserlinie = Kopplung Tauchen-Stampfen (z unten, Bug hoch positiv)"""
+    """∫ x dA der Wasserlinie. Liegt ihr Schwerpunkt achtern, hebt Eintauchen das Heck: Kopplung Tauchen-Stampfen = −ρg ∫ x dA (z unten, Bug hoch positiv)"""
     m = b.mesh
     # ∮ über die Vertikalkomponente der Normalen: Projektion der benetzten Fläche
     return float((m.faces_areas * -m.faces_normals[:, 2] * m.faces_centers[:, 0]).sum())
@@ -460,7 +462,8 @@ def drift(name):
     m, c, k, q = info["mass"], info["cog"], info["k"], ["Heave", "Pitch"]
     M = np.array([[m, -m * c[0]], [-m * c[0], m * (k[1] ** 2 + c[0] ** 2 + c[2] ** 2)]])
     C = np.diag(info["stiffness"]).astype(float)
-    C[0, 1] = C[1, 0] = RHO * G * m_x(b)
+    C[0, 1] = C[1, 0] = -RHO * G * m_x(b)
+    C[1, 1] -= c[0] * C[0, 1]  # vom Schwerpunkt auf O
     s, a = cpt.BEMSolver(), np.linspace(0, 2 * np.pi, 73)[:-1]
     o = [f"# Erzeugt mit tools/seakeeping.py --drift {name}. Wellen von vorn, ohne Fahrt; Kraft gegen das Boot je Amplitude², N/m².", "length_m,force"]
     for length in (5.4, 8.0, 10.53, 13.14, 18.45):

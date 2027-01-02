@@ -43,8 +43,9 @@ Ruder sind als Volumenkörper im selben Netz.
 
 Der Schwerpunkt folgt aus GM und trimmfreier Schwimmlage. Tauchen und Stampfen
 sind konstant linear gedämpft. Die Segelkräfte erzeugen nun ein Stampfmoment, die
-Widerstände greifen vereinfacht in O an. Die Stabilität in Fahrt und die Crew
-bleiben wie in Stufe A.
+Widerstände greifen vereinfacht in O an. Die Stabilität in Fahrt und der
+Crewhebel nach Luv bleiben wie in Stufe A. Dazu kommen die Lage in Fahrt aus dem Schleppversuch (`hull/running.rs`)
+und das Gewicht der Crew im Cockpit, siehe [Lage in Fahrt](validierung.md#lage-in-fahrt-bug-und-heck).
 
 ## Kiel und Ruder als Streifen (M3)
 

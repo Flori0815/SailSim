@@ -23,7 +23,7 @@ topside_exp = 2.2      # RISS, Hauptspant
 transom_beam = 2.5     # RISS, Decksplan
 freeboard_fwd = 1.11   # RISS
 freeboard_aft = 1.09   # RISS
-lcb = 0.0              # UNBEKANNT, Annahme Mitte
+lcb = 0.0              # Annahme Mitte. RISS: etwa 0,5 m dahinter; die Rechenform kann das nicht abbilden, siehe docs/validierung.md
 # ORC-Vermessungen: 152,2 kg·m je Grad bei 6319 kg (36 CWS, Zertifikat 03420001HLM), 151,3 bei
 # 5708 kg (36 CWS), 148,7 bei 6088 kg (37 CR). Das Moment ist fast gleich, also Mittel 150,7 kg·m.
 # YW: Die 37 hat denselben Rumpf wie die 36. GM = 150,7 / (6300 · sin 1°) = 1,37 m.
@@ -76,6 +76,7 @@ mid_girth = 0.625      # UK Sailmakers, Cruising Code Zero für nicht überlappe
 [crew]
 mass = 160.0           # Annahme: 2 Personen (Plan 11)
 arm = 1.2              # Annahme: im Cockpit auf der hohen Seite
+x = -4.1               # RISS: Mitte Cockpit, 1,8 m vor dem Heck. Ohne Crew an Deck schwimmt das Boot trimmfrei (Annahme)
 
 # Dreiblatt-Drehflügelpropeller (Prowell) auf 30-mm-Welle. Maße der Welle aus dem
 # ORC-Zertifikat 03420001HLM (Dehler 36 CWS, gleicher Rumpf), am Boot UNGEMESSEN

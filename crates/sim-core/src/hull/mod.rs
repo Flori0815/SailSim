@@ -5,6 +5,7 @@ pub mod floating;
 pub mod form;
 pub mod immersion;
 pub mod mesh;
+pub mod running;
 
 use crate::boat::Boat;
 use crate::foil::{Foil, FoilKind};

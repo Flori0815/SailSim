@@ -76,7 +76,7 @@ fn flutter_costs_drive() {
 /// Bö von 20 s bei vollen Segeln: mittleres Anluven und mittlere Krängung in Grad, wie weit die Großschot flog und
 /// wo sie am Ende steht
 fn gust(sails: bool, hand: bool) -> [f64; 4] {
-    let (y, tws, k) = if sails { (with_sails(obrigado()), 16.0, 1.7) } else { (obrigado(), 14.0, 1.4) };
+    let (y, tws, k) = if sails { (with_sails(obrigado()), 16.0, 1.9) } else { (obrigado(), 14.0, 1.4) };
     let mut s = Sim::new(y, SimState::at_rest(), 0.01);
     (s.state.nu[0], s.controls.main_in_hand) = (3.5, hand);
     let wind = Gust { base: LogWind::from_twa(tws * REF_KNOT, 60.0 * DEG), from: 60.0, to: 80.0, k };
@@ -106,6 +106,7 @@ fn dumping_the_mainsheet_keeps_the_boat_from_rounding_up() {
         let (held, hand) = (gust(sails, false), gust(sails, true));
         println!("Streifen {sails}: fest {held:.1?}, in der Hand {hand:.1?}");
         assert_eq!(held[2], 0.0);
+        assert!(held[0] > 15.0, "Bö zu schwach, das Boot luvt auch so nicht an: {held:?}");
         assert!(hand[2] > 20.0, "Großschot flog nicht: {hand:?}");
         assert!(hand[0] < 0.6 * held[0], "luvt trotzdem an: {hand:?} gegen {held:?}");
         assert!(hand[3] < 1.0, "nicht wieder dicht: {hand:?}");

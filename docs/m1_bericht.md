@@ -62,7 +62,7 @@ Jeder Punkt startet aus der Ruhe und läuft bis zum Gleichgewicht. `flat` und `R
 | Induzierter Widerstand | -169 | 0 | 0 |
 | Seitenkraft | 0 | -4759 | 5081 |
 | Hydrostatik | 0 | 0 | -49676 |
-| Stabilitätsverlust Fahrt | 0 | 0 | 8003 |
+| Lage und Stabilität in Fahrt | 0 | 0 | 8003 |
 | Crew | 0 | 0 | -3826 |
 | Munk-Moment Rumpf (abgeschaltet) | 0 | 0 | 0 |
 | **Summe** | 0 | 0 | 0 |
@@ -79,7 +79,7 @@ Jeder Punkt startet aus der Ruhe und läuft bis zum Gleichgewicht. `flat` und `R
 | Induzierter Widerstand | -108 | 0 | 0 |
 | Seitenkraft | 0 | -4950 | 5653 |
 | Hydrostatik | 0 | 0 | -61214 |
-| Stabilitätsverlust Fahrt | 0 | 0 | 14996 |
+| Lage und Stabilität in Fahrt | 0 | 0 | 14996 |
 | Crew | 0 | 0 | -3577 |
 | Munk-Moment Rumpf (abgeschaltet) | 0 | 0 | 0 |
 | **Summe** | 0 | 0 | 0 |

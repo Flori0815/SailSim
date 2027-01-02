@@ -51,7 +51,7 @@ Hoch am Wind ist das Modell zu schnell. Kraftbilanz bei 10 kn, 42° (6.27 kn Fah
 | Induzierter Widerstand | -79 | 0 | 0 |
 | Seitenkraft | 0 | -3061 | 2559 |
 | Hydrostatik | 0 | 0 | -22099 |
-| Stabilitätsverlust Fahrt | 0 | 0 | 3949 |
+| Lage und Stabilität in Fahrt | 0 | 0 | 3949 |
 | Crew | 0 | 0 | -6588 |
 | Munk-Moment Rumpf (abgeschaltet) | 0 | 0 | 0 |
 | Propeller, Welle, Bugstrahltunnel | -22 | 0 | 0 |
@@ -130,11 +130,11 @@ Dieselbe Obrigado mit Rumpfnetz sowie Kiel und Ruder als Streifen, frei gerechne
 
 | TWS | TWA | stationär kn | 6 DOF kn | Δ % | Krängung ° stationär / 6 DOF | Abdrift ° |
 |--:|--:|--:|--:|--:|--:|--:|
-| 6 | 45 | 4.67 | 4.58 | -2.0 | 7.0 / 6.7 | 2.8 |
-| 12 | 45 | 6.57 | 6.43 | -2.1 | 27.8 / 26.9 | 3.7 |
-| 20 | 45 | 6.99 | 6.88 | -1.5 | 30.3 / 30.2 | 4.1 |
-| 12 | 90 | 6.94 | 6.92 | -0.3 | 13.0 / 12.7 | 1.6 |
-| 20 | 135 | 7.33 | 7.32 | -0.1 | 8.3 / 8.3 | 0.9 |
+| 6 | 45 | 4.67 | 4.58 | -1.9 | 7.0 / 6.7 | 2.7 |
+| 12 | 45 | 6.57 | 6.44 | -2.0 | 27.8 / 26.6 | 3.6 |
+| 20 | 45 | 6.99 | 6.89 | -1.3 | 30.3 / 29.9 | 3.8 |
+| 12 | 90 | 6.94 | 6.92 | -0.3 | 13.0 / 12.6 | 1.5 |
+| 20 | 135 | 7.33 | 7.31 | -0.2 | 8.3 / 8.3 | 0.8 |
 
 ## Dateien für Routing
 

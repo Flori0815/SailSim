@@ -4,10 +4,10 @@ import type { Look } from "../scene";
 import { mastX, rumpfY } from "./form.js";
 import { baueObrigado } from "./modell.js";
 
-/** Bezugspunkt der Physik, m ab Heck: Mast, Vorstag und Ruder passen damit auf 5 cm zum Rechenmodell */
-const ORIGIN = 5.98;
-/** Das Modell schwimmt leer, gerechnet wird mit Zuladung */
-const DEEPER = 0.037;
+/** Bezugspunkt der Physik, m ab Heck: Mitte der Wasserlinie im Riss. Mast und Ruder passen damit auf 8 cm zum Rechenmodell */
+const ORIGIN = 5.9;
+/** Tiefgang des Rumpfs: gerechnet 53,7 cm, gezeichnet 52 cm */
+const DEEPER = 0.017;
 /** Umdrehungen des Rads je Umdrehung des Ruders, angenommen */
 const WHEEL = 6;
 

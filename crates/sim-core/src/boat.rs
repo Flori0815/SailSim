@@ -92,6 +92,9 @@ pub struct CrewData {
     pub mass: f64,
     /// Hebel nach Luv, m
     pub arm: f64,
+    /// Lage längs, m vor O. Ohne Crew an Deck schwimmt das Boot trimmfrei
+    #[serde(default)]
+    pub x: f64,
 }
 
 /// Waagerechte Flügel an der Kielspitze

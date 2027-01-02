@@ -33,6 +33,17 @@ impl Floating {
         (q.rotate(f) + Vec3::Z * (self.mass * G), q.rotate(mg))
     }
 
+    /// Kraft nach unten (N) und Moment um den Schwerpunkt in Weltachsen (N·m)
+    pub fn righting(&self, sinkage: f64, heel: f64, trim: f64) -> (f64, Vec3) {
+        let (f, m) = self.net(sinkage, heel, trim);
+        (f.z, m)
+    }
+
+    /// Schwerpunkt von O aus in Weltachsen
+    pub fn arm(&self, heel: f64, trim: f64) -> Vec3 {
+        Quat::from_euler(heel, trim, 0.0).rotate(self.cog)
+    }
+
     /// Newton in Tauchung und Trimm. `None`, wenn nichts schwimmt.
     pub fn float_at(&self, heel: f64) -> Option<Float> {
         let weight = self.mass * G;

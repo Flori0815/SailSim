@@ -72,7 +72,7 @@ Seitenkraft liefern, Abdrift und Widerstand steigen. Bei 6/40 kostet das
 rund 6 %; mit gesperrtem Gieren sind es 0,5 %. `sail_x` ist unbekannt. Kleinere Werte
 verbessern diese Punkte (Tabelle im Bericht), sie deshalb zu wählen wäre Kalibrieren.
 
-**10/40 verfehlt auch ohne Ruderdruck knapp** (−3,15 %). Die Abdrift ist dort 1° größer als
+**10/40 verfehlt auch ohne Ruderdruck knapp** (−3,12 %). Die Abdrift ist dort 1° größer als
 in der Referenz. Vermutung: Die Streifen sehen die
 gekrängte Anströmung, die Referenz verkleinert die Seitenkraft anders. Nicht geprüft.
 
@@ -119,7 +119,7 @@ Widerstands. Gleichgewichte waren nicht betroffen.
 ## M4: Kriterium nicht an allen Punkten erfüllt
 
 Verlangt sind 5 % Fahrt und 3° Krängung. Tauscht man nur die Segel gegen die
-Referenz, sind es 9 von 24 Punkten, mit gesperrtem Gieren 10, mit allen Freiheitsgraden 5.
+Referenz, sind es 9 von 24 Punkten, mit gesperrtem Gieren 10, mit allen Freiheitsgraden 4.
 
 **Hart am Wind passen die Segel.** Bei TWA 40 und 52 weicht die Fahrt höchstens 2,5 %
 ab, Auftrieb und Gleitzahl liegen nahe an ORC. 10/52 verfehlt nur die Krängung (3,4°).
@@ -257,6 +257,47 @@ hin. Wer früher refft, ist etwas langsamer.
 **Am Boot zu messen**, nach Nutzen sortiert: Flügelspannweite und -sehne, Kielsehnen, GM durch
 Krängungsversuch, P, E, I, J, Nabendurchmesser des Propellers, freie Wellenlänge, Tunneldurchmesser. Den Modellfehler zeigt aber nur ein Vergleich mit geloggten Fahrten.
 
+## Lage in Fahrt: Bug und Heck
+
+Anlass: Im Simulator tauchte der Bug der Obrigado deutlich tiefer ein als das Heck. Das stimmte zum Teil. Der Vortrieb
+greift hoch über dem Wasser an und drückt den Bug herunter; das ist bei jedem Segelboot so. Zwei Gegenwirkungen fehlten:
+
+1. **Absacken in Fahrt** (`hull/running.rs`). Das eigene Wellensystem senkt das Boot ab, über Fn 0,35 (6,4 kn) vor allem am
+   Heck. Gemessen an Sysser 85 im Schlepptank Delft, ohne Segelmoment (Kleijweg, wiedergegeben in
+   [A Bare Hull Upright Trimmed Resistance Prediction for High Performance Sailing Yachts](https://repository.tudelft.nl/file/File_b89cddac-c130-429c-9b24-b71e453a1061),
+   MSc TU Delft, Tabelle 8.3): 0,0° bei Fn 0,35, 0,85° Bug hoch bei Fn 0,45. Der Kern setzt die Last an, die
+   das Boot genau in diese Lage bringt.
+2. **Gewicht der Crew im Cockpit.** 160 kg, 4,1 m hinter O, heben den Bug um 0,5°. Vorher zählte nur ihr Hebel nach Luv.
+
+Glattes Wasser, eingeschwungen, Nicken (positiv = Bug hoch) und Eintauchen an den Enden der Wasserlinie gegen die Ruhelage:
+
+| Wind kn | TWA | Nicken vorher | Bug / Heck cm | Nicken jetzt | Bug / Heck cm |
+|--:|--:|--:|--:|--:|--:|
+| 10 | 45 | −0.70° | +1 / −10 | −0.25° | −1 / −4 |
+| 14 | 50 | −1.05° | +1 / −15 | −0.40° | −1 / −7 |
+| 12 | 90 | −0.99° | +6 / −10 | −0.23° | +3 / −1 |
+| 18 | 90 | −1.54° | +8 / −16 | −0.49° | +3 / −4 |
+| 14 | 130 | −0.64° | +5 / −5 | −0.08° | +3 / +2 |
+| 20 | 150 | −1.15° | +9 / −9 | −0.25° | +5 / +1 |
+| 25 | 130 | −2.55° | +15 / −25 | −1.04° | +8 / −8 |
+
+Fahrt und Krängung bleiben dabei praktisch gleich.
+
+**Grenzen.** Sysser 85 ist breiter und leichter als die Obrigado. Ein schwererer Rumpf macht höhere Wellen und sackt
+eher mehr ab, die Werte sind also eher zu klein; belegt ist das hier nicht. Gemessen ist nur aufrecht, gekrängt gilt dieselbe Lage (Annahme).
+Der aufrichtende Hebel bleibt der in Ruhe, denn mit dem Rumpf sinkt auch das Wasser an ihm. Annahme ist auch, dass das Boot
+ohne Crew an Deck ohne Trimm schwimmt: Wo Tanks, Kette und Gepäck liegen, ist nicht bekannt.
+Am Boot prüfbar: Wasserpass vorn und achtern im Hafen ablesen, einmal mit und einmal ohne Crew im Cockpit.
+
+**Form: geprüft und verworfen.** Nach dem Riss liegt der Auftrieb rund 0,5 m hinter der Mitte der Wasserlinie, im Rechenmodell
+genau in der Mitte. Die Form aus Hauptmaßen kann ihn nur verschieben, indem sie die breiteste Stelle verlegt, hier um 1,36 m nach
+achtern. Das Heck bleibt dabei spitz, statt breit auszulaufen. Mit dieser Form lief der Schleppversuch in 36 m langen, 2 m hohen
+Wellen ohne den Anteil fürs tiefe Eintauchen davon, und am Wind kostete 1,2 m Welle rund 1 kn mehr. An der Schwimmlage in glattem Wasser änderte sie fast nichts (höchstens 0,15°).
+Deshalb bleibt `lcb = 0`. Besser würde es nur mit Spanten aus einem Linienriss.
+
+**Nebenbefund.** In `tools/seakeeping.py` hatte die Kopplung von Tauchen und Stampfen das falsche Vorzeichen, und die Steifigkeit
+beim Stampfen galt um den Schwerpunkt statt um O. Bei symmetrischem Rumpf sind beide Terme nahezu null, die vorhandenen Daten ändert das nicht.
+
 ## M7: Seegang
 
 Zahlen in [m7_bericht.md](m7_bericht.md).
@@ -379,12 +420,12 @@ können etwas unvollkommenen Trimm schon enthalten.
 ### Großschot in der Hand
 
 In der Bö hält das Ruder ein überpresstes Boot nicht mehr, es schießt in den Wind. Eine gute Crew wirft vorher die Großschot los.
-Test `hand_trim.rs`, Bö auf das 1,4- bis 1,7-fache:
+Test `hand_trim.rs`, Bö auf das 1,4- bis 1,9-fache:
 
 | Segel | Schot fest: mittleres Anluven | Schot in der Hand |
 |---|--:|--:|
-| Beiwerte, 14 kn × 1,4 | 74,9° (geht durch den Wind) | 7,4° |
-| Streifen, 16 kn × 1,7 | 15,6° | 6,3° |
+| Beiwerte, 14 kn × 1,4 | 73,4° (geht durch den Wind) | 6,5° |
+| Streifen, 16 kn × 1,9 | 17,7° | 9,2° |
 
 Danach kommt die Schot langsam wieder dicht. Im Browser und in allen Fahrten im Seegang ist das an.
 
@@ -577,7 +618,8 @@ das Modell nicht. Polaren und Segelbetrieb sind unverändert.
 Das sichtbare Modell der Obrigado ist **nicht** der gerechnete Rumpf. Kräfte und Bewegungen
 kommen vom vereinfachten Rechenmodell, „Rechenmodell zeigen“ blendet es ein. Auch Gischt,
 Schaum, Heckwelle und Kräuselung sind nur Anzeige und wirken nicht auf das Boot. Die großen
-Wellen sind dieselben wie in der Rechnung.
+Wellen sind dieselben wie in der Rechnung. Kiellinie und Lage des sichtbaren Rumpfs folgen dem Riss; er saß bis dahin
+8 cm zu weit achtern.
 
 ## Befunde zur Referenz
 

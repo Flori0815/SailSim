@@ -12,6 +12,7 @@ use crate::foil::Foil;
 use crate::hull::floating::Floating;
 use crate::hull::form::{HullForm, Resolution};
 use crate::hull::immersion::{Plunge, Sections, Wet};
+use crate::hull::running::Running;
 use crate::hull::{Hydro, HydroForces};
 use crate::interp::Linear;
 use crate::math::*;
@@ -151,7 +152,7 @@ impl Component {
             Self::Hydrostatics => "Hydrostatik",
             Self::Weight => "Gewicht",
             Self::Radiation => "Wellendämpfung",
-            Self::SpeedStability => "Stabilitätsverlust Fahrt",
+            Self::SpeedStability => "Lage und Stabilität in Fahrt",
             Self::Crew => "Crew",
             Self::Munk => "Munk-Moment Rumpf",
             Self::Keel => "Kiel (Streifen)",
@@ -202,6 +203,8 @@ pub struct Yacht {
     pub aero: Aero,
     /// Rumpfnetz mit Gewicht; `None` = GZ-Kurve (Stufe A, M1)
     pub floating: Option<Floating>,
+    /// Lage in Fahrt
+    pub running: Option<Running>,
     /// Dämpfung Tauchen N·s/m und Stampfen N·m·s
     pub damping: [f64; 2],
     pub added_mass: Mat6,
@@ -246,6 +249,7 @@ impl Yacht {
             aero,
             floating: None,
             damping: [0.0; 2],
+            running: None,
             added_mass,
             hull_added_mass,
             strips: None,
@@ -325,6 +329,7 @@ impl Yacht {
             2.0 * d.heave_damping * (kh * y.total_mass[2][2]).sqrt(),
             2.0 * d.pitch_damping * (kp * y.total_mass[4][4]).sqrt(),
         ];
+        y.running = Running::new(&f, y.boat.hull.lwl);
         y.floating = Some(f);
         Ok(y)
     }
@@ -857,6 +862,20 @@ impl Sim {
             };
             let weight = s.q.unrotate(Vec3::Z * (f.mass * G));
             loads[Component::Weight as usize] = join(weight, f.cog.cross(weight));
+            let down = |force: f64, moment: f64| join(s.q.unrotate(Vec3::Z * force), s.q.unrotate(stb * moment));
+            if let Some(c) = &y.boat.crew {
+                // Das Gewicht selbst steckt in der Masse, hier nur sein Hebel
+                let i = Component::Crew as usize;
+                loads[i] = add6(&loads[i], &down(0.0, -c.mass * G * c.x * cos(roll)));
+            }
+            if let Some(r) = &y.running {
+                let v = if y.sea.is_some() { s.slow[0] } else { speed };
+                let [force, heeling, moment] = r.load(v.max(0.0) / libm::sqrt(G * y.boat.hull.lwl), roll);
+                let i = Component::SpeedStability as usize;
+                let side = if roll < 0.0 { -heeling } else { heeling };
+                loads[i] = add6(&loads[i], &down(force, moment));
+                loads[i] = add6(&loads[i], &join(Vec3::ZERO, s.q.unrotate(fwd * side)));
+            }
             let pitch_rate = s.q.rotate(w_body).dot(stb);
             loads[Component::Radiation as usize] = join(
                 s.q.unrotate(Vec3::Z * (-y.damping[0] * (v_world - water.velocity(s.pos, t)).z)),
